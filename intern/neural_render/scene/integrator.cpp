@@ -743,7 +743,7 @@ AdaptiveSampling Integrator::get_adaptive_sampling() const
 
   /* Disable sample count pass with upscaling. */
   /* NR(2026-11-12・本人(レイ)「順番に進めて」の 2 = ガラスの画素に足す標本の代わりの試し): NR_DLSS_ADAPTIVE=1 の時は、
-   * 拡大しない DLSS でも適応サンプリングを残す(ノイズの多いガラスの画素へ標本が寄る)。既定は公式のまま切る。 */
+   * 拡大しない DLSS でも適応サンプリングを残す(ノイズの多いガラスの画素へ標本が寄る)。デフォルトは公式のまま切る。 */
   static const bool nr_dlss_adaptive = std::getenv("NR_DLSS_ADAPTIVE") &&
                                        std::atoi(std::getenv("NR_DLSS_ADAPTIVE")) != 0;
   if (use_denoise && (denoiser_upscale_factor != 1.0f ||

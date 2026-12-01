@@ -600,7 +600,7 @@ void BlenderSync::sync_integrator(blender::ViewLayer &b_view_layer,
   integrator->set_use_bidirectional_manifold(get_boolean(cscene, "use_bidirectional_manifold"));
   integrator->set_bidirectional_max_light_bounces(
       get_int(cscene, "bidirectional_max_light_bounces"));
-  /* Keep Photon Map is always on (11-21 本人「既定での蓄積を保存は常に効かせたい」); the setting is no
+  /* Keep Photon Map is always on (11-21 本人「デフォルトでの蓄積を保存は常に効かせたい」); the setting is no
    * longer shown, and old files with it off keep the map too. */
   integrator->set_use_bidirectional_photon_cache(true);
   /* Caustics Override: the photons take the first hit too, and Dispersion may be kept to the folds

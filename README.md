@@ -61,7 +61,7 @@ NVIDIA・DLSS・OptiX・CUDA は NVIDIA Corporation の商標です。Blender �
 
 | バージョン | 公開日 | ベース | 主な変更点 |
 |---|---|---|---|
-| [v0.7.3](../../releases/tag/Falcon-Engine-v0.7.3) | 2026-12-01 | Blender 5.3.0 | Caustics の手法を Method 1 つに統合（Bidirectional のチェック・Mode・Automatic を廃止）、双方向と MNEE・SMS・Fast Caustics の二重計算の修正、Override の改善、焼き（Bake）の拡張（空間キャッシュ・光子の地図・ライトグループ）、最終レンダーの途中表示とフレーム数の表示、クラスター LOD（試験的・既定オフ） |
+| [v0.7.3](../../releases/tag/Falcon-Engine-v0.7.3) | 2026-12-01 | Blender 5.3.0 | Caustics の手法を Method 1 つに統合（Bidirectional のチェック・Mode・Automatic を廃止）、双方向と MNEE・SMS・Fast Caustics の二重計算の修正、Override の改善、焼き（Bake）の拡張（空間キャッシュ・光子の地図・ライトグループ）、最終レンダーの途中表示とフレーム数の表示、クラスター LOD（試験的・デフォルトオフ） |
 | [v0.7.2](../../releases/tag/Falcon-Engine-v0.7.2) | 2026-11-21 | Blender 5.3.0 | Caustics パネルの整理（Device・Method・Mode）、Override（フォトンマッピングの見た目調整と RGB 分散）、Fast Caustics と専用マテリアルノード、SMS、GPU のフォトンマッピング修正、DLSS の Model 選択、アニメーション最終レンダーで DLSS の履歴を引き継ぐように修正 |
 | [v0.7.1](../../releases/tag/Falcon-Engine-v0.7.1) | 2026-11-18 | Blender 5.3.0 | 双方向パストレーシングの Automatic で、コースティクスの無いシーンでも遅くなっていた不具合を修正 |
 | [v0.7.0](../../releases/tag/Falcon-Engine-v0.7.0) | 2026-11-17 | Blender 5.3.0 | Blender 5.3.0 ベースで最初の正式ソース公開。Cycles-expansion・双方向パストレーシング・Neural Rendering・Light Mixer・Unlimited・Falcon Launcher 連携を搭載 |

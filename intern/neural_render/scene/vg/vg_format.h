@@ -84,7 +84,7 @@ struct BuildOptions {
   float normal_weight_relative = 0.0f;
   // 挙動の調整
   float bounded_error = 0.05f;    // >0: まず「組の大きさ × これ」を誤差の上限にして減らし、15% 以上減れば採る(大きい形を無理に潰さない)
-  bool error_max = false;         // 組の誤差 = max(子の誤差, 減らしの誤差)(既定は足す。足す方が元からのずれの上限として正しい)
+  bool error_max = false;         // 組の誤差 = max(子の誤差, 減らしの誤差)(デフォルトは足す。足す方が元からのずれの上限として正しい)
   bool verbose = true;
 };
 

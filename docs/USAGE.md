@@ -15,7 +15,7 @@ Falcon Engine は Blender 5.3 をベースにした個人カスタムビルド�
 
 | モード | 内容 |
 |---|---|
-| **Expansion**（既定） | Falcon の拡張機能（双方向パストレーシング等）が入った Cycles です。サンプリングとデノイズは通常の Cycles と同様に動作します。 |
+| **Expansion**（デフォルト） | Falcon の拡張機能（双方向パストレーシング等）が入った Cycles です。サンプリングとデノイズは通常の Cycles と同様に動作します。 |
 | **Neural Rendering** | DLSS Ray Reconstruction を基盤にしたモードです。少ないサンプル数で描画し、ガラス部分へ追加サンプルを割り当て、DLSS のフレーム履歴で画を安定させます。最終レンダー・ビューポートともに常に DLSS でデノイズします。NVIDIA RTX GPU と DLSS ランタイムが必要です（第 6 節を参照）。 |
 
 ## 2. コースティクス（Caustics パネル）
@@ -30,7 +30,7 @@ Falcon Engine は Blender 5.3 をベースにした個人カスタムビルド�
 | Method | 内容 |
 |---|---|
 | **MNEE (Shadow Caustics)** | 標準の Cycles と同じ決定的な Manifold Next Event Estimation です。なめらかな屈折物体向けで、ライトと物体に Shadow Caustics の設定が必要です。 |
-| **SMS (Specular Manifold Sampling)**（既定） | 確率的な複数起点の Specular Manifold Sampling です。反射・屈折・波紋（バンプ）・光沢のコースティクス・分散に対応します。 |
+| **SMS (Specular Manifold Sampling)**（デフォルト） | 確率的な複数起点の Specular Manifold Sampling です。反射・屈折・波紋（バンプ）・光沢のコースティクス・分散に対応します。 |
 | **Light Tracing + Photon Mapping** | 双方向で、Light Tracing と Photon Mapping の両方を使います。 |
 | **Light Tracing** | 光源側から光路を伸ばし、カメラやカメラ側パスへ接続します。拡散面上のコースティクス（テーブル上のグラスの集光など）や、霧の中の光の筋（ライトシャフト）を描きます。 |
 | **Photon Mapping** | 光源からのフォトンをカメラ側パスで集めます。ガラスや水を通して見えるコースティクス（プールの底やボトル内部の集光など）向けです。 |
@@ -40,8 +40,8 @@ Falcon Engine は Blender 5.3 をベースにした個人カスタムビルド�
 | 項目 | 内容 |
 |---|---|
 | **SMS / MNEE** | MNEE・SMS ごとの詳細設定（反復回数など）と、Filter Glossy・Reflective・Refractive です。 |
-| **Photon Mapping → Photons** | 各フレーム開始時のフォトンパスで飛ばす光路数です。増やすほど滑らかで鮮明になりますが、1 本あたり 48 バイトのメモリを使います。既定は 1,000,000 です。 |
-| **Photon Mapping → Light Bounces** | 光源側パス（フォトンとライトトレーシング）の最大バウンス数です（既定 8）。 |
+| **Photon Mapping → Photons** | 各フレーム開始時のフォトンパスで飛ばす光路数です。増やすほど滑らかで鮮明になりますが、1 本あたり 48 バイトのメモリを使います。デフォルトは 1,000,000 です。 |
+| **Photon Mapping → Light Bounces** | 光源側パス（フォトンとライトトレーシング）の最大バウンス数です（デフォルト 8）。 |
 | **Override** | フォトンマッピングのコースティクスの見た目を、物理的な正しさより見た目を優先して調整します（Method が Photon Mapping か Light Tracing + Photon Mapping の時のみ）。**Strength**（明るさの倍率）、**Line Boost**（光の集まる筋だけを明るく）、**Sharpness**（筋を細く。ノイズは増えます）、**Glow** と **Glow Radius**（筋をぼかさずに周りへ薄い広がりを足す）、**Dispersion**（マテリアルの分散とは別に、コースティクスを赤・緑・青に分ける）。すべて 0（Strength は 1）が物理的に正しい値です。 |
 
 注意点：
@@ -49,7 +49,7 @@ Falcon Engine は Blender 5.3 をベースにした個人カスタムビルド�
 - 以前にあった Automatic（寄与の無い手法を自動で止める）と、Bidirectional のチェックボックス・Mode は、Method 1 つにまとめました。以前のファイルは、保存した設定のまま開けます。
 - 双方向（Light Tracing・Photon Mapping）の Method を選んでいる間は、同じ集光を 2 回数えないよう、MNEE / SMS と Fast Caustics は動きません。
 - フォトンマップは、カメラだけが動いている間は作り直さずに使い続けます（物体・ライト・マテリアルが変わると自動で作り直します）。最終レンダーでは 8 サンプルごとにフォトンを打ち直し、集める半径を少しずつ縮めます。
-- 光源側パスは霧（ボリューム）も通過するため、スポットライトやプリズムを通した光の筋が霧の中に現れます。不均一な霧はステップ分割で計算します（`Volumes → Steps`、既定 32）。*（既知の不具合：双方向の Method を選ぶと、MNEE・SMS の時と比べて霧が約 25% 暗くレンダリングされます）*
+- 光源側パスは霧（ボリューム）も通過するため、スポットライトやプリズムを通した光の筋が霧の中に現れます。不均一な霧はステップ分割で計算します（`Volumes → Steps`、デフォルト 32）。*（既知の不具合：双方向の Method を選ぶと、MNEE・SMS の時と比べて霧が約 25% 暗くレンダリングされます）*
 - **Manifold Walks** は未実装です。
 
 ### マテリアルごとの設定
@@ -69,11 +69,11 @@ Falcon Engine は Blender 5.3 をベースにした個人カスタムビルド�
 | **Halve Samples Each Frame** | アニメーション向けの設定です。2 フレーム目以降（およびカット切り替え後）は DLSS の履歴を活用し、ガラス以外のピクセルのサンプル数を前フレームの半分（下限 1：8 → 4 → 2 → 1 …）へ減らします。ガラスのピクセルは Glass のサンプル数を維持します。 |
 | **Time Limit** | 通常の Cycles と同じ時間制限です。 |
 
-**Model** は DLSS Ray Reconstruction のモデルです（**F**（既定）/ **E** / **D**）。Expansion モードで Denoiser を DLSS にした時と、Neural Rendering モードで、Upscale Mode の下に表示されます。
+**Model** は DLSS Ray Reconstruction のモデルです（**F**（デフォルト）/ **E** / **D**）。Expansion モードで Denoiser を DLSS にした時と、Neural Rendering モードで、Upscale Mode の下に表示されます。
 
 アニメーションの最終レンダーでは、フレームの間で DLSS の履歴とシーンのデータを引き継ぎ、描き終わると解放します（`Performance → Final Render` の Persistent Data の設定は使いません）。カメラが切り替わった時とフレームが飛んだ時は、履歴を消してから描きます。
 
-**Glass Through Guides**（既定は **Albedo and Normal**）は、ガラス越しに見える奥の面の情報を DLSS へ渡す設定です。ガラスの奥がにじまず鮮明に保たれます。オフにすると通常の Cycles が書き出すガイドのみを使います。
+**Glass Through Guides**（デフォルトは **Albedo and Normal**）は、ガラス越しに見える奥の面の情報を DLSS へ渡す設定です。ガラスの奥がにじまず鮮明に保たれます。オフにすると通常の Cycles が書き出すガイドのみを使います。
 
 双方向の Method は Neural Rendering と併用できます（コースティクスが DLSS へ渡されます）。
 *（既知の不具合・Neural Rendering のみ：分散（Dispersion）のあるガラスやプリズムで光が虹色に分かれ、白い壁など明るい面に当たった場合、虹の周囲に薄い青色のにじみが出ることがあります）*
@@ -84,13 +84,13 @@ Falcon Engine は Blender 5.3 をベースにした個人カスタムビルド�
 
 | 設定 | 内容 |
 |---|---|
-| **Samples per Frame** | ビューポート 1 フレームあたりのサンプル数です（既定 3）。視点を止めている間は Max Samples まで蓄積が続きます。 |
+| **Samples per Frame** | ビューポート 1 フレームあたりのサンプル数です（デフォルト 3）。視点を止めている間は Max Samples まで蓄積が続きます。 |
 | **While Moving** | 視点を動かしている間の 1 フレームあたりのサンプル数です。 |
 | **Glass** | ガラス部分の 1 フレームあたりのサンプル数です。History オフ時やアップスケーリングありの DLSS 使用時は動作しません。 |
 | **Max Samples** | 視点静止時に描画を止める上限サンプル数です。 |
 | **History → Carry Over Frames** | DLSS の履歴をフレーム間で引き継ぎます。オフにすると毎フレーム履歴を消去するため移動後の残像は出なくなりますが、ノイズやちらつきが増え、Glass 設定も使われなくなります。 |
 
-`Render → Light Paths → Neural Rendering Viewport` では、**Scene Light Paths** がオフ（既定）のとき、ビューポートだけ Falcon が選んだバウンス数（パネルに表示されます）を使用します。最終レンダーでは常にシーン側の Light Paths 設定が使われます。
+`Render → Light Paths → Neural Rendering Viewport` では、**Scene Light Paths** がオフ（デフォルト）のとき、ビューポートだけ Falcon が選んだバウンス数（パネルに表示されます）を使用します。最終レンダーでは常にシーン側の Light Paths 設定が使われます。
 
 ## 5. その他の追加機能
 
@@ -101,7 +101,7 @@ Falcon Engine は Blender 5.3 をベースにした個人カスタムビルド�
 | **Shadow Caustics** | Light、および `Object → Shadow Caustics` | 標準の Cycles と同じ、屈折物体の影に近似コースティクスを出す機能です（ライト・投射側・受光側の設定が必要です）。Caustics パネルの Method が MNEE の時に使います。 |
 | **途中の表示** | `Render → Sampling → Render` の Progress Display | 最終レンダーの途中経過の見せ方です。**Automatic**（数秒ごとに更新）/ **Off**（終わった時だけ表示）/ **Every N Samples**（指定したサンプル数ごとに更新）。Time Limit は Unlimited の時にも効きます。 |
 | **フレーム数の表示** | レンダリング中のステータスバー | 動画の最終レンダーで「Frame 120/1949 \| Total: 12:34」のように、何コマ目か・全体の経過時間を出します。 |
-| **Clusters（試験的）** | `Render → Falcon Clusters (Temporary)` | 動かない物体を、遠くにある物や画面で小さく見える物だけ、三角形の少ない粗い形に置き換えて、描画を軽くします。粗くしてよい度合い（画面で何ピクセルまでのずれを許すか）、カメラからの距離による制限、三角形の総数の上限を選べます。ビューポートでは、カメラが止まった時に粗さを選び直します。最初はオフになっています。使う時は、パネルの見出しにあるチェックを入れます。置き場所は仮で、今後変わることがあります。 |
+| **Clusters（試験的）** | `Render → Falcon Clusters (Temporary)` | 動かない物体を、遠くにある物や画面で小さく見える物だけ、三角形の少ない粗い形に置き換えて、描画を軽くします。粗くしてよい度合い（画面で何ピクセルまでのずれを許すか）、カメラからの距離による制限、三角形の総数の上限を選べます。ビューポートでは、カメラが止まった時に粗さを選び直します。デフォルトではオフです。使う時は、パネルの見出しにあるチェックを入れます。置き場所は仮で、今後変わることがあります。 |
 | **停止して仕上げる** | レンダリング中のステータスバー（停止ボタンの横） | 今のサンプル数でレンダリングを終えます（デノイズがオンならデノイズしてから）。 |
 
 ## 6. DLSS ランタイム
@@ -116,7 +116,7 @@ Falcon Engine は実行時にこれを読み込みます。ビルドに必要な
 
 - NVIDIA GeForce RTX 20 シリーズ以降（RTX 30 シリーズ以降を推奨）、ドライバー 580 以降。
 - 現時点では Linux のみ対応です。これまでに動作確認したのは RTX 3080 と Arch Linux の組み合わせですが、他のディストリビューションでも動作する想定です。Windows と macOS は未対応です。
-- NVIDIA GPU が無い環境でも、Cycles-expansion は CPU でレンダリングでき、EEVEE も通常通り使えます。AMD（HIP）および Intel（oneAPI）の GPU レンダリングは既定ではビルドしておらず未検証です。
+- NVIDIA GPU が無い環境でも、Cycles-expansion は CPU でレンダリングでき、EEVEE も通常通り使えます。AMD（HIP）および Intel（oneAPI）の GPU レンダリングはデフォルトではビルドしておらず未検証です。
 
 ## 8. その他の既知の不具合
 

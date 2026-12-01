@@ -62,7 +62,7 @@ CMake 実行時に渡す主なオプションの案内です。環境に合わ�
 | `WITH_DLSS` / `DLSS_SDK_ROOT` | DLSS を使う場合は `WITH_DLSS=ON` にし、`DLSS_SDK_ROOT` へ DLSS SDK のフォルダパスを指定します。DLSS SDK がない場合はこれらを省いて構成できます（Neural Rendering 以外の機能はすべて動作します）。 |
 | `WITH_CYCLES_DEVICE_HIP` / `WITH_CYCLES_HIP_BINARIES` / `WITH_CYCLES_DEVICE_HIPRT` | AMD GPU 向けビルドを省く場合はすべて `OFF` にします。 |
 | `WITH_CYCLES_DEVICE_ONEAPI` / `WITH_CYCLES_ONEAPI_BINARIES` | Intel GPU 向けビルドを省く場合はすべて `OFF` にします。 |
-| `WITH_FALCON_OFFICIAL_CYCLES` | `ON` にすると、Cycles-expansion と並べて公式の Cycles もビルドできます（既定は `OFF`）。 |
+| `WITH_FALCON_OFFICIAL_CYCLES` | `ON` にすると、Cycles-expansion と並べて公式の Cycles もビルドできます（デフォルトは `OFF`）。 |
 | `CMAKE_C_COMPILER` / `CMAKE_CXX_COMPILER` | OS 標準の GCC が 14 未満の場合（Ubuntu 24.04 など）に、`gcc-14` / `g++-14` を指定します。 |
 | `CMAKE_C_COMPILER_LAUNCHER` / `CMAKE_CXX_COMPILER_LAUNCHER` | `ccache` を指定すると再ビルドが速くなります（任意）。 |
 

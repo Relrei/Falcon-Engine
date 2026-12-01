@@ -631,7 +631,7 @@ option(WITH_EMBREE "Build Cycles with Embree support, and use Embree BVH in Blen
 option(WITH_CYCLES "Enable Cycles Render Engine" ON)
 # Falcon: Neural Rendering = Cycles を写した別のエンジン(intern/neural_render・Cycles の設定 WITH_CYCLES_* をそのまま使う)
 option(WITH_FALCON_NEURAL_RENDER "Enable the Falcon Neural Rendering engine (a separate copy of Cycles)" ON)
-# Falcon 1.0: 配るのは Cycles-expansion(NR)だけ。公式の Cycles は、NR を建てる時は既定で建てない
+# Falcon 1.0: 配るのは Cycles-expansion(NR)だけ。公式の Cycles は、NR をビルドする時は、デフォルトではビルドしない
 # (カーネルを 2 度作らない)。比べたい時だけ ON にする。
 option(WITH_FALCON_OFFICIAL_CYCLES "Also build the official Cycles engine next to Cycles-expansion" OFF)
 mark_as_advanced(WITH_FALCON_OFFICIAL_CYCLES)
