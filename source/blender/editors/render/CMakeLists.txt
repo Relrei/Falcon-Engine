@@ -66,7 +66,7 @@ if(WITH_CYCLES)
   add_definitions(-DWITH_CYCLES)
 endif()
 
-# Falcon 1.0: テクスチャのキャッシュは、公式の Cycles を建てた時はその関数、無い時は NR の関数で作る
+# Falcon 1.0: テクスチャのキャッシュは、公式の Cycles をビルドした時はその関数、無い時は NR の関数で作る
 if(FALCON_BUILD_OFFICIAL_CYCLES)
   add_definitions(-DWITH_FALCON_OFFICIAL_CYCLES)
   list(APPEND INC ../../../../intern/cycles/blender)

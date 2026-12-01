@@ -62,7 +62,7 @@ if(WITH_CYCLES)
   add_definitions(-DWITH_CYCLES)
 endif()
 
-# Falcon 1.0: 公式の Cycles の初期化は、建てた時だけ
+# Falcon 1.0: 公式の Cycles の初期化は、ビルドした時だけ
 if(FALCON_BUILD_OFFICIAL_CYCLES)
   add_definitions(-DWITH_FALCON_OFFICIAL_CYCLES)
   list(APPEND INC ../../intern/cycles/blender)

@@ -2482,7 +2482,7 @@ include(build_files/cmake/testing.cmake)
 # -----------------------------------------------------------------------------
 # Add Sub-Directories
 
-# Falcon 1.0: 公式の Cycles(intern/cycles)を建てるか。NR を建てない時は今まで通り建てる。
+# Falcon 1.0: 公式の Cycles(intern/cycles)をビルドするか。NR をビルドしない時は今まで通りビルドする。
 if(WITH_CYCLES AND (WITH_FALCON_OFFICIAL_CYCLES OR NOT WITH_FALCON_NEURAL_RENDER))
   set(FALCON_BUILD_OFFICIAL_CYCLES ON)
 else()
