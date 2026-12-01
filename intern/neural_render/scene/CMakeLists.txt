@@ -122,18 +122,15 @@ if(WITH_CYCLES_OSL)
 endif()
 
 # Falcon cycles-cluster: software clusters (FALCON_CLUSTER_LOD) build their cluster tree with
-# virtual-geometry's vg_build.cpp (meshoptimizer 1.1 from the Blender library bundle, MIT).
-# The source is used in place so there is one copy of the tree builder.
-set(FALCON_VG_SRC "/mnt/SSD_1G/falcon-project/virtual-geometry/src" CACHE PATH
-  "Falcon: virtual-geometry sources (vg_build.cpp, vg_format.h) for the Cycles software clusters")
-if(WITH_MESHOPTIMIZER AND TARGET meshoptimizer::meshoptimizer AND
-   EXISTS "${FALCON_VG_SRC}/vg_build.cpp")
-  list(APPEND SRC ${FALCON_VG_SRC}/vg_build.cpp)
-  list(APPEND INC_SYS ${FALCON_VG_SRC})
+# vg/vg_build.cpp (the tree builder of the virtual-geometry project; meshoptimizer 1.1 from the
+# Blender library bundle, MIT).
+if(WITH_MESHOPTIMIZER AND TARGET meshoptimizer::meshoptimizer)
+  list(APPEND SRC vg/vg_build.cpp vg/vg_format.h)
+  list(APPEND INC_SYS ${CMAKE_CURRENT_SOURCE_DIR}/vg)
   list(APPEND LIB PRIVATE meshoptimizer::meshoptimizer)
   add_definitions(-DWITH_FALCON_CLUSTER_LOD)
 else()
-  message(STATUS "Falcon cycles-cluster: software clusters off (meshoptimizer or ${FALCON_VG_SRC} missing)")
+  message(STATUS "Falcon cycles-cluster: software clusters off (meshoptimizer is missing)")
 endif()
 
 include_directories(${INC})
