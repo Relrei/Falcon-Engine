@@ -627,7 +627,7 @@ void ShaderManager::device_update_post(Device *device,
   dscene->svm_nodes.copy_to_device_if_modified();
 }
 
-void ShaderManager::device_update_common(Device * /*device*/,
+void ShaderManager::device_update_common(Device *device,
                                          DeviceScene *dscene,
                                          Scene *scene,
                                          Progress & /*progress*/)
@@ -641,6 +641,7 @@ void ShaderManager::device_update_common(Device * /*device*/,
   KernelShader *kshader = dscene->shaders.alloc(scene->shaders.size());
   bool has_transparent_shadow = false;
   bool has_fast_caustics = false;
+  const bool fast_caustics_allowed = scene->integrator->fast_caustics_allowed_on(device);
 
   for (Shader *shader : scene->shaders) {
     uint flag = 0;
@@ -661,8 +662,8 @@ void ShaderManager::device_update_common(Device * /*device*/,
     if (shader->has_surface_transparent && shader->get_use_transparent_shadow()) {
       flag |= SD_HAS_TRANSPARENT_SHADOW;
     }
-    const bool shader_fast_caustics = shader->get_use_fast_caustics() && shader->has_surface &&
-                                      shader->get_use_transparent_shadow();
+    const bool shader_fast_caustics = fast_caustics_allowed && shader->get_use_fast_caustics() &&
+                                      shader->has_surface && shader->get_use_transparent_shadow();
     if (shader_fast_caustics) {
       flag |= SD_HAS_TRANSPARENT_SHADOW;
       if (shader->reference_count() > 0) {

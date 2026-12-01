@@ -17,6 +17,8 @@
 #include "kernel/geom/motion_triangle.h"
 #include "kernel/geom/triangle.h"
 
+#include "kernel/integrator/falcon_view.h" /* Falcon cycles-cluster. */
+#include "kernel/integrator/falcon_surface_cache_shade.h" /* Falcon cycles-cluster. */
 #include "kernel/integrator/guiding.h"
 #include "kernel/integrator/init_from_light.h"
 #include "kernel/integrator/light_path_start.h"
@@ -585,7 +587,7 @@ ccl_device_forceinline bool integrate_surface_caustic_chain(KernelGlobals kg,
    * jars): the next event estimation already brings the light through it, and its shader may
    * show other rays something else again ("Is Reflection Ray" too in junkshop), so the light
    * paths do not go on from it and a camera path that bounces on it is left to path tracing
-   * entirely (junkshop "Cristal": the photons through it gave its light twice, +1.4% of
+   * entirely (11-15 junkshop "Cristal": the photons through it gave its light twice, +1.4% of
    * the image, and the ones gathered behind it +0.7%). */
   const bool shadow_transparent = (sd->shader_flag & SD_HAS_TRANSPARENT_SHADOW) != 0;
   uint32_t flag = INTEGRATOR_STATE(state, path, flag);
@@ -593,14 +595,15 @@ ccl_device_forceinline bool integrate_surface_caustic_chain(KernelGlobals kg,
     /* A light path is only of use while it stays specular (L S+, then the diffuse vertex that
      * connects to the camera). */
     if ((!nearly_specular || shadow_transparent) &&
-        !(kernel_data.integrator.bidirectional_pad1 & 1))
+        !(kernel_data.integrator.bidirectional_pad1 & (1 | NR_BIDIR_BAKE_GI_FLAG)))
     {
       return false;
     }
     /* Per-material weight of the bidirectional caustics (Principled BSDF / "Bidirectional
-     * Caustics (BD)" node, "BD Caustics Weight"). On the specular bounces of the light paths, so it reaches light tracing and the
+     * Caustics (BD)" node, "BD Caustics Weight"; 11-20 本人「双方向もBDとして専用のBSDFマテリアルが
+     * 欲しい」). On the specular bounces of the light paths, so it reaches light tracing and the
      * stored photons alike. Front faces only: through a glass ball the light enters and leaves,
-     * and weighting both gave the square of the weight (3 -> 9 times). */
+     * and weighting both gave the square of the weight (3 -> 9 times, 11-21). */
     if (nearly_specular && !(sd->runtime_flag & SR_BACKFACING)) {
       const float bd_weight = kernel_data_fetch(shaders, (sd->shader & SHADER_MASK))
                                   .bd_caustics_weight;
@@ -974,11 +977,11 @@ ccl_device_forceinline void integrate_surface_light_trace_connect(
   light_trace_guide_credit(kg, state, f);
 
   /* Caustic Strength scales the caustics of light tracing (a vertex after a specular chain) like
-   * those of photon mapping. */
+   * those of photon mapping (11-16 本人「1〜4を進めて」). */
   const float strength = (INTEGRATOR_STATE(state, path, flag) & PATH_RAY_NR_CAUSTIC_SPECULAR) ?
                              kernel_data.integrator.nr_photon_strength :
                              1.0f;
-  /* Caustic Spread: the caustics land in the pixel of a point moved along the
+  /* Caustic Spread (11-18 本人「範囲も」): the caustics land in the pixel of a point moved along the
    * surface, Gaussian with sigma (spread - 1) times the photon radius like the photon gathers
    * (photon_map.h); without photons, (spread - 1) * 2 pixels. The light is kept, the time the same. */
   const float spread = kernel_data.integrator.nr_caustic_spread;
@@ -1057,17 +1060,21 @@ ccl_device_forceinline int integrate_surface_light_path_vertex(
     /* Nothing on a surface the shadow rays see through (see the bounce below). */
   }
   else if (kernel_data.integrator.bidirectional_pad1 & NR_BIDIR_PHOTON_PASS_FLAG) {
-    /* Photon pass of photon mapping: store, do not connect. */
-    if (path_flag & PATH_RAY_NR_CAUSTIC_SPECULAR) {
+    /* Photon pass of photon mapping: store, do not connect. The bake photon GI stores at every
+     * nearly diffuse vertex, the first one (the direct light) too. */
+    if ((path_flag & PATH_RAY_NR_CAUSTIC_SPECULAR) ||
+        (kernel_data.integrator.bidirectional_pad1 & NR_BIDIR_BAKE_GI_FLAG))
+    {
       photon_map_store(kg, state, sd);
     }
   }
-  else if (((path_flag & PATH_RAY_NR_CAUSTIC_SPECULAR) && photon_map_diffuse_vertex(sd)) ||
+  else if (((path_flag & PATH_RAY_NR_CAUSTIC_SPECULAR) && photon_map_diffuse_vertex(sd) &&
+            light_trace_takes_first_hit(kg)) ||
            (kernel_data.integrator.bidirectional_pad1 & 1))
   {
     integrate_surface_light_trace_connect(kg, state, sd, render_buffer);
   }
-  /* Light Bounces of the Caustics panel (photon mapping bounces): a
+  /* Light Bounces of the Caustics panel (11-21 本人「フォトンマッピングバウンス」「バウンス回数の制御」): a
    * light path (photon pass and light tracing) stores or connects here, then stops after this many
    * bounces. It was read nowhere before, the paths ending only by the Light Paths bounces. */
   if (int(INTEGRATOR_STATE(state, path, bounce)) >=
@@ -1108,6 +1115,19 @@ ccl_device_forceinline void integrate_surface_photon_gather(
     return;
   }
   film_write_surface_emission(kg, state, caustics, 1.0f, render_buffer, LIGHTGROUP_NONE);
+#ifdef __PASSES__
+  /* For DIFFUSE baking (bounce == 0), film_write_surface_emission only writes to COMBINED and
+   * EMISSION, dropping photon caustics from PASS_DIFFUSE_INDIRECT. Write to pass_diffuse_indirect
+   * so diffuse lightmap & caustics bakes include photon caustics. */
+  if (INTEGRATOR_STATE(state, path, bounce) == 0 &&
+      kernel_data.film.pass_diffuse_indirect != PASS_UNUSED)
+  {
+    Spectrum contribution = INTEGRATOR_STATE(state, path, throughput) * caustics;
+    film_clamp_light(kg, &contribution, -1);
+    ccl_global float *buffer = film_pass_pixel_render_buffer(kg, state, render_buffer);
+    film_write_pass_spectrum(buffer + kernel_data.film.pass_diffuse_indirect, contribution);
+  }
+#endif
   /* Automatic bidirectional: what the gathers of the first sample add to the image
    * (PathTraceWorkGPU::update_photon_auto()). Only the first sample, so the atomics do not slow
    * the rest of the frame. */
@@ -1117,6 +1137,20 @@ ccl_device_forceinline void integrate_surface_photon_gather(
     atomic_add_and_fetch_float((ccl_global float *)&kernel_data_array(nr_photon_counter)[1],
                                average(INTEGRATOR_STATE(state, path, throughput) * caustics));
   }
+}
+
+/* Bake photon GI (NR_BIDIR_BAKE_GI_FLAG): the light here from the photons, into the bake. */
+ccl_device_forceinline void integrate_surface_photon_gather_gi(
+    KernelGlobals kg,
+    ConstIntegratorState state,
+    ccl_private ShaderData *sd,
+    ccl_global float *ccl_restrict render_buffer)
+{
+  const Spectrum L = photon_map_gather_gi(kg, sd);
+  if (is_zero(L) || !isfinite_safe(average(L))) {
+    return;
+  }
+  film_write_surface_emission(kg, state, L, 1.0f, render_buffer, LIGHTGROUP_NONE);
 }
 
 template<uint64_t node_feature_mask, bool nr_bidir>
@@ -1133,6 +1167,8 @@ ccl_device int integrate_surface(KernelGlobals kg,
   PROFILING_SHADER(sd.object, sd.shader);
 
   int continue_path_label = 0;
+  /* Bake photon GI: this vertex took its light from the photons, the path ends here. */
+  bool nr_gi_gathered = false;
 
   const PathRayVisibility path_visibility = INTEGRATOR_STATE(state, path, visibility);
   const uint32_t path_flag = INTEGRATOR_STATE(state, path, flag);
@@ -1189,10 +1225,20 @@ ccl_device int integrate_surface(KernelGlobals kg,
         /* Falcon Cycles-expansion photon mapping (kernel/integrator/photon_map.h): the caustics at the
          * first not nearly specular vertex, after a specular prefix (seen through glass), or on the
          * first hit when light tracing is off. */
-        if (photon_mapping_active(kg) && !(sd.shader_flag & SD_HAS_TRANSPARENT_SHADOW) &&
+        /* Bake photon GI: after the first bounce, the first nearly diffuse vertex takes all its
+         * light from the photons (a final gather), and the path stops there (below). */
+        if (photon_gi_active(kg)) {
+          if (INTEGRATOR_STATE(state, path, bounce) > 0 &&
+              !(sd.shader_flag & SD_HAS_TRANSPARENT_SHADOW) && photon_map_diffuse_vertex(&sd))
+          {
+            integrate_surface_photon_gather_gi(kg, state, &sd, render_buffer);
+            nr_gi_gathered = true;
+          }
+        }
+        else if (photon_mapping_active(kg) && !(sd.shader_flag & SD_HAS_TRANSPARENT_SHADOW) &&
             photon_map_diffuse_vertex(&sd) &&
             !(INTEGRATOR_STATE(state, path, nr_chain) & NR_CHAIN_EVER_DIFFUSE) &&
-            (INTEGRATOR_STATE(state, path, bounce) > 0 || !light_trace_active(kg)) &&
+            (INTEGRATOR_STATE(state, path, bounce) > 0 || !light_trace_takes_first_hit(kg)) &&
             /* NR_LT_DEBUG & 32 / 64 (diagnostics): gather only on the first hit / only after it. */
             !((kernel_data.integrator.bidirectional_pad1 & 32) &&
               INTEGRATOR_STATE(state, path, bounce) > 0) &&
@@ -1225,6 +1271,8 @@ ccl_device int integrate_surface(KernelGlobals kg,
       /* Write render passes. */
 #ifdef __PASSES__
       PROFILING_EVENT(PROFILING_SHADE_SURFACE_PASSES);
+      /* Falcon cycles-cluster: FALCON_VIEW passes, before the first surface is marked done. */
+      falcon_view_write_surface(kg, state, path_flag, &sd, render_buffer);
       film_write_data_passes(kg, state, path_flag, &sd, render_buffer);
 #endif
 
@@ -1232,6 +1280,18 @@ ccl_device int integrate_surface(KernelGlobals kg,
       film_write_denoising_features_surface(kg, state, path_flag, &sd, render_buffer);
 #endif
     }
+
+    /* Bake photon GI: the photons gave the light here, direct and indirect (after its emission). */
+    if (nr_gi_gathered) {
+      return LABEL_NONE;
+    }
+
+    /* Falcon cycles-cluster: surface cache, after the emission of this vertex and before its
+     * direct light (film/falcon_surface_cache.h). */
+    if (falcon_sc_lookup(kg, state, &sd, render_buffer)) {
+      return LABEL_NONE;
+    }
+    falcon_sc_store(kg, state, &sd);
 
     /* Load random number state. */
     RNGState rng_state;

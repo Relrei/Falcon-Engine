@@ -9,6 +9,7 @@
 #include "integrator/path_trace.h"
 #include "scene/background.h"
 #include "scene/camera.h"
+#include "scene/falcon_cluster_lod.h"
 #include "scene/image.h"
 #include "scene/integrator.h"
 #include "scene/light.h"
@@ -314,6 +315,23 @@ RenderWork Session::run_update_for_next_iteration()
 
   thread_scoped_lock scene_lock(scene->mutex);
 
+  /* Falcon cycles-cluster (FALCON_CLUSTER_LOD_LIVE): once the viewport has rendered enough
+   * samples since its last reset (the camera has stopped) and the camera moved since the meshes
+   * were cut, cut them again for this camera and start the samples over. */
+  if (!params.background && FalconClusterLod::live_samples() > 0 &&
+      render_scheduler_.get_num_rendered_samples() >=
+          min(FalconClusterLod::live_samples(), params.samples) &&
+      FalconClusterLod::live_wants_recut(scene.get()))
+  {
+    const thread_scoped_lock reset_lock(delayed_reset_.mutex);
+    if (!delayed_reset_.do_reset) {
+      FalconClusterLod::live_tag_recut(scene.get(), render_scheduler_.get_num_rendered_samples());
+      delayed_reset_.do_reset = true;
+      delayed_reset_.session_params = params;
+      delayed_reset_.buffer_params = buffer_params_;
+    }
+  }
+
   /* Perform delayed reset if requested. */
   const bool reset_buffers = delayed_reset_buffer_params();
 
@@ -333,6 +351,8 @@ RenderWork Session::run_update_for_next_iteration()
   bool switched_to_new_tile = false;
 
   if (reset_buffers) {
+    /* Falcon cycles-cluster: hits counted for the next cut start over with the samples. */
+    FalconClusterLod::live_heat_reset(scene.get());
     update_buffers_for_params();
 
     /* After reset make sure the tile manager is at the first big tile. */
@@ -606,11 +626,11 @@ void Session::update_neural_viewport_samples()
   }
 
   /* Every frame has the same few samples, moving or still; the quality comes from the DLSS history
-   * and, while still, from the frames that go on up to Max Samples (from v4: the minimum while
-   * moving and still, up to Max Samples, the history continuing).
+   * and, while still, from the frames that go on up to Max Samples (from v4, 本人 10-29「止まったときも
+   * 動いてる間もどちらも最低限で最大サンプルを使って蓄積を継続」).
    * The glass pixels go on past the other count as in a render. Not with No Past Frames, whose
    * frames add up in the render buffer: the pixels stopped at the other count of the first frame
-   * would stay stopped (glass at 0 turns it off). The integrator turns the glass
+   * would stay stopped (本人 10-29「ガラスは 0 とかで動作を止める」). The integrator turns the glass
    * samples off with an upscaling DLSS (Integrator::get_adaptive_sampling()). */
   const int other = max(1, params.neural_viewport_samples);
   const bool glass = params.neural_viewport_glass_samples > other &&
@@ -634,12 +654,12 @@ static double activity_still_seconds()
   return seconds;
 }
 
-/* Neural viewport (from v4, not cleared when a move starts): the DLSS history goes on through a move
+/* Neural viewport (from v4, 本人 10-16「動き出しでは消さない」): the DLSS history goes on through a move
  * and through the start of one. It is cleared only when the motion pass cannot carry it:
  * - the camera and every object back exactly where they stood before the move (a right-click
  *   cancel, a fly/walk cancel): one frame jumps the whole way back;
  * A camera switch is cleared on the Blender side (BlenderSession::synchronize()). The turn of the
- * camera is not a reason (at low frame rates it would happen all the time; same as official):
+ * camera is not a reason (11-14 本人「角度だと低フレームの場合頻繁に起きそうだから」「公式と同じで良い」):
  * at a few viewport frames a second an ordinary pan turns more than 20 degrees a frame, and the
  * official viewport does not clear for it either.
  * NR_DLSS_ACTIVITY_RESET=0 turns it off. */

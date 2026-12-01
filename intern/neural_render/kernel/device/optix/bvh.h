@@ -54,12 +54,22 @@ ccl_device_forceinline int get_object_id()
 #endif
 }
 
+/* Falcon cycles-cluster: the Cycles triangle of a triangle hit. In a cluster GAS (CLAS) the
+ * primitive index is the triangle within the cluster and the clusterId is the Cycles index of the
+ * cluster's first triangle (device/optix/device_impl.cpp, build_cluster_blas). Only in AH and CH. */
+ccl_device_forceinline int optix_triangle_prim()
+{
+  const int prim = optixGetPrimitiveIndex();
+  const unsigned int cluster = optixGetClusterId();
+  return (cluster != OPTIX_CLUSTER_ID_INVALID) ? int(cluster) + prim : prim;
+}
+
 ccl_device_forceinline Intersection get_intersection()
 {
   Intersection isect;
 
   isect.t = optixGetRayTmax();
-  isect.prim = optixGetPrimitiveIndex();
+  isect.prim = optix_triangle_prim();
   isect.object = get_object_id();
 
   if (optixIsTriangleHit()) {
@@ -123,7 +133,7 @@ extern "C" __global__ void __anyhit__kernel_optix_local_hit()
     return optixIgnoreIntersection();
   }
 
-  const int prim = optixGetPrimitiveIndex();
+  const int prim = optix_triangle_prim();
   ccl_private Ray *const ray = get_payload_ptr_6<Ray>();
   if (intersection_skip_self_local(ray->self, prim)) {
     return optixIgnoreIntersection();
@@ -221,7 +231,7 @@ extern "C" __global__ void __anyhit__kernel_optix_volume_test()
   KernelGlobals kg = nullptr;
 
   const int object = get_object_id();
-  const int prim = optixGetPrimitiveIndex();
+  const int prim = optix_triangle_prim();
   ccl_private Ray *const ray = get_payload_ptr_6<Ray>();
   const uint ray_visibility = optixGetPayload_4();
 
@@ -240,7 +250,7 @@ extern "C" __global__ void __anyhit__kernel_optix_visibility_test()
   }
 #endif
 
-  int prim = optixGetPrimitiveIndex();
+  int prim = optix_triangle_prim();
   if (optixIsTriangleHit()) {
     /* Triangle. */
   }
@@ -278,7 +288,7 @@ extern "C" __global__ void __anyhit__kernel_optix_visibility_test()
 extern "C" __global__ void __closesthit__kernel_optix_hit()
 {
   const int object = get_object_id();
-  const int prim = optixGetPrimitiveIndex();
+  const int prim = optix_triangle_prim();
 
   optixSetPayload_0(__float_as_uint(optixGetRayTmax())); /* Intersection distance */
   optixSetPayload_4(object);

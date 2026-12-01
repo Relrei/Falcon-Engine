@@ -2714,7 +2714,7 @@ ccl_device_forceinline bool integrate_volume_phase_scatter(
   }
 #  endif
 
-  /* Falcon Cycles-expansion light tracing in volumes: a camera path that
+  /* Falcon Cycles-expansion light tracing (11-16 本人「ボリューム対応を」作ろう): a camera path that
    * scatters in a volume before any other bounce opens a caustic chain there, like a nearly diffuse
    * first hit: the light paths connect their volume vertices to the camera
    * (integrate_light_path_volume()), so E V S+ L is theirs while light tracing runs. Scattering
@@ -3040,7 +3040,7 @@ ccl_device_inline void integrator_next_kernel_after_shade_volume(
  * smallest step size of their objects, otherwise NR_LIGHT_VOLUME_DEFAULT_STEPS (the volume_step_size
  * array is not filled then, 11-16 the first try read it and crashed with an illegal address).
  * 32, not 128: 11-16 128 looked the same as the middle-of-segment approximation in the test scene
- * (fog 0.1 x noise 0.5 m) and drew a quarter of the samples. */
+ * (fog 0.1 x noise 0.5 m) and drew a quarter of the samples (本人「直して1~3進めて」). */
 ccl_device_inline int light_path_volume_steps(KernelGlobals kg,
                                               ConstIntegratorState state,
                                               const float length)
@@ -3068,7 +3068,7 @@ ccl_device_inline int light_path_volume_steps(KernelGlobals kg,
   return clamp(int(ceilf(length / step_size)), 1, NR_LIGHT_VOLUME_MAX_STEPS);
 }
 
-/* Falcon Cycles-expansion light tracing through volumes (the
+/* Falcon Cycles-expansion light tracing through volumes (11-16 本人「ボリューム対応を」作ろう, the
  * caustic beams of a prism in fog). A light path that crosses a volume segment:
  * - after one or more nearly specular bounces (L S+), picks one point of the segment by its
  *   extinction and connects it to the camera with the phase function, the volume vertex of
@@ -3077,7 +3077,7 @@ ccl_device_inline int light_path_volume_steps(KernelGlobals kg,
  *   surfaces behind the fog get the light attenuated (and the photons of the photon pass too).
  * The light path does not scatter further from the volume.
  * Homogeneous volumes: the coefficients in the middle of the segment, exact.
- * Heterogeneous volumes (smoke, textured fog): the segment is marched in
+ * Heterogeneous volumes (11-16 本人「1〜4を進めて」, smoke, textured fog): the segment is marched in
  * steps (light_path_volume_steps()) with the extinction taken
  * at a random offset in each step; the point is chosen in one pass, a step with the probability of
  * its share of the extinction (weighted reservoir), then uniformly inside it. */
@@ -3218,7 +3218,7 @@ ccl_device void integrate_light_path_volume(KernelGlobals kg,
         light_trace_guide_credit(kg, state, f);
         /* The shadow ray starts inside the volumes of the light path's stack, so the fog between
          * the point and the camera attenuates it too. Caustic Strength scales the caustics of
-         * light tracing like those of photon mapping. */
+         * light tracing like those of photon mapping (11-16 本人「1〜4を進めて」). */
         const IntegratorShadowState shadow_state = integrate_direct_light_shadow_init_common(
             kg,
             state,

@@ -68,7 +68,7 @@ class SessionParams {
   /* Session-specific temporary directory to store in-progress EXR files in. */
   string temp_dir;
 
-  /* Neural Rendering viewport (from v4): a viewport with the DLSS
+  /* Neural Rendering viewport (from v4, 11-14 本人「1から仕組みを移して」): a viewport with the DLSS
    * denoiser renders frames of these counts, moving or still, up to `samples` (Max Samples) while
    * still (Session::update_neural_viewport_samples(), RenderScheduler::set_neural()).
    * `neural_viewport_glass_samples` is 0 (off) or above `neural_viewport_samples`: the pixels whose
@@ -81,6 +81,13 @@ class SessionParams {
   /* No Past Frames: the DLSS history is cleared every frame (scene.cycles.use_neural_viewport_history
    * off). */
   bool viewport_dlss_no_history = false;
+
+  /* Falcon: how a final render shows its progress (scene.cycles.display_update, 11-22 本人
+   * 「表示するかしないかを選択できるようにしたい」). 0 = as before (Cycles' interval), 1 = off (the
+   * image comes at the end and the work is scheduled as on the command line), 2 = every
+   * `display_update_samples` samples. Not for the viewport. */
+  int display_update = 0;
+  int display_update_samples = 16;
 
   SessionParams()
   {
@@ -114,7 +121,8 @@ class SessionParams {
              threads == params.threads && use_profiling == params.use_profiling &&
              use_auto_tile == params.use_auto_tile && tile_size == params.tile_size &&
              use_resolution_divider == params.use_resolution_divider &&
-             shadingsystem == params.shadingsystem);
+             shadingsystem == params.shadingsystem && display_update == params.display_update &&
+             display_update_samples == params.display_update_samples);
   }
 };
 

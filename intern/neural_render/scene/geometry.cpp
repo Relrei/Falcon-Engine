@@ -8,6 +8,7 @@
 
 #include "scene/attribute.h"
 #include "scene/camera.h"
+#include "scene/falcon_cluster_lod.h"
 #include "scene/geometry.h"
 #include "scene/hair.h"
 #include "scene/light.h"
@@ -924,6 +925,18 @@ void GeometryManager::device_update(Device *device,
     dicing_camera->update(scene);
   }
 
+  /* Falcon cycles-cluster: software clusters (FALCON_CLUSTER_LOD=<pixels>). */
+  const unique_ptr<FalconClusterLod> falcon_cluster_lod = FalconClusterLod::begin(scene);
+  /* Triangle limit: measure every mesh about to be cut, then choose the allowed error. */
+  if (falcon_cluster_lod && falcon_cluster_lod->wants_budget()) {
+    parallel_for_each(scene->geometry.begin(), scene->geometry.end(), [&](Geometry *geom) {
+      if (!progress.get_cancel() && geom->is_modified() && geom->is_mesh()) {
+        falcon_cluster_lod->measure(static_cast<Mesh *>(geom));
+      }
+    });
+    falcon_cluster_lod->fit_budget();
+  }
+
   size_t i = 0;
   thread_mutex status_mutex;
   parallel_for_each(scene->geometry.begin(), scene->geometry.end(), [&](Geometry *geom) {
@@ -966,12 +979,22 @@ void GeometryManager::device_update(Device *device,
       mesh->tessellate(subd_params);
     }
 
+    /* Falcon cycles-cluster: replace the triangles by a cut of the cluster tree, before the
+     * tangents are computed from them. */
+    if (falcon_cluster_lod) {
+      falcon_cluster_lod->apply(mesh);
+    }
+
     /* Apply tangents for generated and UVs (if any need them) or remove if not needed */
     mesh->update_tangents(scene, true);
     if (!mesh->has_true_displacement()) {
       mesh->update_tangents(scene, false);
     }
   });
+
+  if (falcon_cluster_lod) {
+    falcon_cluster_lod->end();
+  }
 
   if (progress.get_cancel()) {
     return;
@@ -1276,6 +1299,9 @@ void GeometryManager::device_free(Device *device, DeviceScene *dscene, bool forc
   dscene->prim_time.free_if_need_realloc(force_free);
   dscene->tri_shader.free_if_need_realloc(force_free);
   dscene->tri_vindex.free_if_need_realloc(force_free);
+  dscene->falcon_cluster_heat.free_if_need_realloc(force_free);
+  dscene->falcon_view.free_if_need_realloc(force_free);
+  dscene->falcon_cluster_caustic.free_if_need_realloc(force_free);
   dscene->tri_verts.free_if_need_realloc(force_free);
   dscene->curves.free_if_need_realloc(force_free);
   dscene->curve_keys.free_if_need_realloc(force_free);

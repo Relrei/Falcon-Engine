@@ -22,6 +22,7 @@
 #  include "util/log.h"
 #  include "util/path.h"
 #  include "util/progress.h"
+#  include "util/string.h"
 #  include "util/task.h"
 #  include "util/time.h"
 
@@ -96,6 +97,25 @@ OptiXDevice::OptiXDevice(const DeviceInfo &info, Stats &stats, Profiler &profile
   optix_assert(optixDeviceContextGetProperty(
       context, OPTIX_DEVICE_PROPERTY_RTCORE_VERSION, &rtcore_version, sizeof(rtcore_version)));
   this->info.use_hardware_raytracing = rtcore_version > 0;
+
+  /* Falcon cycles-cluster: FALCON_CLUSTER=1 builds meshes from clusters (CLAS), when supported. */
+  if (const char *env = getenv("FALCON_CLUSTER")) {
+    if (atoi(env) != 0) {
+      unsigned int cluster_accel = 0;
+      if (optixDeviceContextGetProperty(context,
+                                        OPTIX_DEVICE_PROPERTY_CLUSTER_ACCEL,
+                                        &cluster_accel,
+                                        sizeof(cluster_accel)) == OPTIX_SUCCESS &&
+          cluster_accel != 0)
+      {
+        use_clusters = true;
+        LOG_INFO << "Falcon cycles-cluster: meshes use cluster acceleration structures (CLAS)";
+      }
+      else {
+        LOG_WARNING << "Falcon cycles-cluster: FALCON_CLUSTER is set but the device has no CLAS";
+      }
+    }
+  }
 
   /* Fix weird compiler bug that assigns wrong size. */
   launch_params.data_elements = sizeof(KernelParamsOptiX);
@@ -414,6 +434,7 @@ bool OptiXDevice::load_kernels(const uint64_t kernel_features)
   pipeline_options.numAttributeValues = 2; /* u, v */
   pipeline_options.exceptionFlags = OPTIX_EXCEPTION_FLAG_NONE;
   pipeline_options.pipelineLaunchParamsVariableName = "kernel_params"; /* See globals.h */
+  pipeline_options.allowClusteredGeometry = use_clusters;
 
   pipeline_options.usesPrimitiveTypeFlags = OPTIX_PRIMITIVE_TYPE_FLAGS_TRIANGLE;
   if (kernel_features & KERNEL_FEATURE_HAIR_THICK) {
@@ -1359,6 +1380,20 @@ bool OptiXDevice::build_optix_bvh(BVHOptiX *bvh,
 
   const CUDAContextScope scope(this);
 
+  /* Falcon cycles-cluster(2026-11-12・比べの記録): 公式の形で作った BVH 1 つごとの大きさと時間を記録に出す
+   * (CLAS の側の記録と並べて、置き場と作る時間を比べるため)。 */
+  const double falcon_as_start = time_dt();
+  struct FalconAsLog {
+    const OptixBuildInput &input;
+    const device_only_memory<char> &data;
+    double start;
+    ~FalconAsLog()
+    {
+      LOG_INFO << "Falcon cycles-cluster: AS built (official path) type=" << int(input.type)
+               << " bytes=" << data.device_size << " seconds=" << (time_dt() - start);
+    }
+  } falcon_as_log{build_input, *bvh->as_data, falcon_as_start};
+
   bool use_fast_trace_bvh = (bvh->params.bvh_type == BVH_TYPE_STATIC);
 
   /* Compute memory usage. */
@@ -1470,6 +1505,213 @@ bool OptiXDevice::build_optix_bvh(BVHOptiX *bvh,
        */
     }
   }
+
+  return !have_error();
+}
+
+/* Falcon cycles-cluster: triangles -> clusters (CLAS) -> GAS over the clusters.
+ * Clusters are runs of consecutive triangles (at most 128 triangles and 256 vertices). A mesh cut
+ * by the cluster LOD (Mesh::falcon_tri_cluster) also starts a new run at each tree cluster, so
+ * each CLAS is one cluster of the tree (2026-11-14). As the clusters are runs, a hit
+ * maps back to the Cycles triangle without a table: the clusterId is the Cycles index of the
+ * cluster's first triangle and the kernel adds the triangle index within the cluster
+ * (kernel/device/optix/bvh.h, optix_triangle_prim). */
+bool OptiXDevice::build_cluster_blas(BVHOptiX *bvh, const Mesh *mesh)
+{
+  static thread_mutex mutex;
+  thread_scoped_lock lock(mutex);
+
+  const CUDAContextScope scope(this);
+  const double falcon_clas_start = time_dt();
+
+  const int max_tris = 128;
+  const int max_verts = 256;
+
+  const size_t num_tris = mesh->num_triangles();
+  const size_t num_verts = mesh->num_verts();
+  const int *tris = mesh->get_triangles().data();
+  /* 5.3 keeps the positions as an attribute (static meshes only reach here, step 0). */
+  const Attribute *attr_P = mesh->attributes.find(ATTR_STD_POSITION);
+  const packed_float3 *verts = attr_P->data_at_time_step<packed_float3>(0, 1);
+
+  /* Cut the triangle list into clusters on the host. */
+  vector<OptixClusterAccelBuildInputTrianglesArgs> args;
+  vector<packed_float3> cluster_verts;
+  vector<uint8_t> cluster_indices;
+  vector<size_t> vert_offsets, index_offsets;
+  vector<int> local(num_verts, -1);
+  vector<int> used;
+  used.reserve(max_verts);
+
+  const bool by_tree = mesh->falcon_tri_cluster.size() == num_tris;
+  const uint32_t *tree_cluster = by_tree ? mesh->falcon_tri_cluster.data() : nullptr;
+  size_t t = 0;
+  while (t < num_tris) {
+    const size_t first = t;
+    const size_t vert_base = cluster_verts.size();
+    const size_t index_base = cluster_indices.size();
+    used.clear();
+    while (t < num_tris && int(t - first) < max_tris &&
+           !(by_tree && tree_cluster[t] != tree_cluster[first]))
+    {
+      int need = 0;
+      for (int k = 0; k < 3; k++) {
+        const int v = tris[t * 3 + k];
+        if (local[v] < 0) {
+          /* A vertex repeated within this triangle counts once. */
+          bool counted = false;
+          for (int j = 0; j < k; j++) {
+            counted |= (tris[t * 3 + j] == v);
+          }
+          need += counted ? 0 : 1;
+        }
+      }
+      if (int(used.size()) + need > max_verts) {
+        break;
+      }
+      for (int k = 0; k < 3; k++) {
+        const int v = tris[t * 3 + k];
+        if (local[v] < 0) {
+          local[v] = int(used.size());
+          used.push_back(v);
+          cluster_verts.push_back(verts[v]);
+        }
+        cluster_indices.push_back(uint8_t(local[v]));
+      }
+      t++;
+    }
+    for (const int v : used) {
+      local[v] = -1;
+    }
+
+    OptixClusterAccelBuildInputTrianglesArgs a = {};
+    a.clusterId = uint(mesh->prim_offset + first);
+    a.clusterFlags = OPTIX_CLUSTER_ACCEL_CLUSTER_FLAG_NONE;
+    a.triangleCount = uint(t - first);
+    a.vertexCount = uint(used.size());
+    a.positionTruncateBitCount = 0;
+    a.indexFormat = OPTIX_CLUSTER_ACCEL_INDICES_FORMAT_8BIT;
+    a.opacityMicromapIndexFormat = 0;
+    a.basePrimitiveInfo.sbtIndex = 0;
+    /* Same as OPTIX_GEOMETRY_FLAG_REQUIRE_SINGLE_ANYHIT_CALL of the triangle GAS. */
+    a.basePrimitiveInfo.primitiveFlags = OPTIX_CLUSTER_ACCEL_PRIMITIVE_FLAG_REQUIRE_SINGLE_ANYHIT_CALL;
+    args.push_back(a);
+    vert_offsets.push_back(vert_base);
+    index_offsets.push_back(index_base);
+  }
+  const uint num_clusters = uint(args.size());
+
+  /* Upload vertices and indices, then point the args at them. */
+  device_vector<packed_float3> vertex_data(this, "optix temp cluster vertex data", MEM_READ_ONLY);
+  device_vector<uint8_t> index_data(this, "optix temp cluster index data", MEM_READ_ONLY);
+  std::copy(cluster_verts.begin(), cluster_verts.end(), vertex_data.alloc(cluster_verts.size()));
+  std::copy(cluster_indices.begin(), cluster_indices.end(), index_data.alloc(cluster_indices.size()));
+  vertex_data.copy_to_device();
+  index_data.copy_to_device();
+  for (uint i = 0; i < num_clusters; i++) {
+    args[i].vertexBuffer = vertex_data.device_pointer + vert_offsets[i] * sizeof(packed_float3);
+    args[i].indexBuffer = index_data.device_pointer + index_offsets[i];
+  }
+  device_vector<OptixClusterAccelBuildInputTrianglesArgs> args_data(
+      this, "optix temp cluster args", MEM_READ_ONLY);
+  std::copy(args.begin(), args.end(), args_data.alloc(num_clusters));
+  args_data.copy_to_device();
+
+  /* 1. Clusters (CLAS). */
+  OptixClusterAccelBuildInput clas_input = {};
+  clas_input.type = OPTIX_CLUSTER_ACCEL_BUILD_TYPE_CLUSTERS_FROM_TRIANGLES;
+  clas_input.triangles.flags = OPTIX_CLUSTER_ACCEL_BUILD_FLAG_PREFER_FAST_TRACE;
+  clas_input.triangles.maxArgCount = num_clusters;
+  clas_input.triangles.vertexFormat = OPTIX_VERTEX_FORMAT_FLOAT3;
+  clas_input.triangles.maxSbtIndexValue = 0;
+  clas_input.triangles.maxUniqueSbtIndexCountPerArg = 1;
+  clas_input.triangles.maxTriangleCountPerArg = max_tris;
+  clas_input.triangles.maxVertexCountPerArg = max_verts;
+  clas_input.triangles.maxTotalTriangleCount = uint(num_tris);
+  clas_input.triangles.maxTotalVertexCount = uint(cluster_verts.size());
+  clas_input.triangles.minPositionTruncateBitCount = 0;
+
+  OptixAccelBufferSizes clas_sizes = {};
+  optix_assert(optixClusterAccelComputeMemoryUsage(
+      context, OPTIX_CLUSTER_ACCEL_BUILD_MODE_IMPLICIT_DESTINATIONS, &clas_input, &clas_sizes));
+
+  device_only_memory<char> clas_temp(this, "optix temp clas build mem", true);
+  clas_temp.alloc_to_device(clas_sizes.tempSizeInBytes);
+  device_only_memory<uint64_t> clas_handles(this, "optix temp clas handles", true);
+  clas_handles.alloc_to_device(num_clusters);
+  bvh->as_data->free();
+  bvh->clas_data->free();
+  bvh->traversable_handle = 0;
+  bvh->clas_data->alloc_to_device(clas_sizes.outputSizeInBytes);
+  if (!clas_temp.device_pointer || !clas_handles.device_pointer ||
+      !bvh->clas_data->device_pointer)
+  {
+    return false;
+  }
+
+  OptixClusterAccelBuildModeDesc clas_desc = {};
+  clas_desc.mode = OPTIX_CLUSTER_ACCEL_BUILD_MODE_IMPLICIT_DESTINATIONS;
+  clas_desc.implicitDest.outputBuffer = bvh->clas_data->device_pointer;
+  clas_desc.implicitDest.outputBufferSizeInBytes = clas_sizes.outputSizeInBytes;
+  clas_desc.implicitDest.tempBuffer = clas_temp.device_pointer;
+  clas_desc.implicitDest.tempBufferSizeInBytes = clas_sizes.tempSizeInBytes;
+  clas_desc.implicitDest.outputHandlesBuffer = clas_handles.device_pointer;
+  clas_desc.implicitDest.outputHandlesStrideInBytes = sizeof(uint64_t);
+  optix_assert(optixClusterAccelBuild(
+      context, nullptr, &clas_desc, &clas_input, args_data.device_pointer, 0, 0));
+
+  /* 2. One GAS over all the clusters of the mesh. */
+  OptixClusterAccelBuildInput gas_input = {};
+  gas_input.type = OPTIX_CLUSTER_ACCEL_BUILD_TYPE_GASES_FROM_CLUSTERS;
+  gas_input.clusters.flags = OPTIX_CLUSTER_ACCEL_BUILD_FLAG_PREFER_FAST_TRACE;
+  gas_input.clusters.maxArgCount = 1;
+  gas_input.clusters.maxTotalClusterCount = num_clusters;
+  gas_input.clusters.maxClusterCountPerArg = num_clusters;
+
+  OptixClusterAccelBuildInputClustersArgs gas_arg = {};
+  gas_arg.clusterHandlesCount = num_clusters;
+  gas_arg.clusterHandlesBufferStrideInBytes = sizeof(uint64_t);
+  gas_arg.clusterHandlesBuffer = clas_handles.device_pointer;
+  device_vector<OptixClusterAccelBuildInputClustersArgs> gas_args_data(
+      this, "optix temp cluster gas args", MEM_READ_ONLY);
+  gas_args_data.alloc(1)[0] = gas_arg;
+  gas_args_data.copy_to_device();
+
+  OptixAccelBufferSizes gas_sizes = {};
+  optix_assert(optixClusterAccelComputeMemoryUsage(
+      context, OPTIX_CLUSTER_ACCEL_BUILD_MODE_IMPLICIT_DESTINATIONS, &gas_input, &gas_sizes));
+
+  device_only_memory<char> gas_temp(this, "optix temp cluster gas build mem", true);
+  gas_temp.alloc_to_device(gas_sizes.tempSizeInBytes);
+  device_only_memory<uint64_t> gas_handle(this, "optix temp cluster gas handle", true);
+  gas_handle.alloc_to_device(1);
+  bvh->as_data->alloc_to_device(gas_sizes.outputSizeInBytes);
+  if (!gas_temp.device_pointer || !gas_handle.device_pointer || !bvh->as_data->device_pointer) {
+    return false;
+  }
+
+  OptixClusterAccelBuildModeDesc gas_desc = {};
+  gas_desc.mode = OPTIX_CLUSTER_ACCEL_BUILD_MODE_IMPLICIT_DESTINATIONS;
+  gas_desc.implicitDest.outputBuffer = bvh->as_data->device_pointer;
+  gas_desc.implicitDest.outputBufferSizeInBytes = gas_sizes.outputSizeInBytes;
+  gas_desc.implicitDest.tempBuffer = gas_temp.device_pointer;
+  gas_desc.implicitDest.tempBufferSizeInBytes = gas_sizes.tempSizeInBytes;
+  gas_desc.implicitDest.outputHandlesBuffer = gas_handle.device_pointer;
+  gas_desc.implicitDest.outputHandlesStrideInBytes = sizeof(uint64_t);
+  optix_assert(optixClusterAccelBuild(
+      context, nullptr, &gas_desc, &gas_input, gas_args_data.device_pointer, 0, 0));
+
+  cuda_assert(cuStreamSynchronize(nullptr));
+
+  uint64_t handle = 0;
+  cuda_assert(cuMemcpyDtoH(&handle, gas_handle.device_pointer, sizeof(handle)));
+  bvh->traversable_handle = handle;
+
+  LOG_INFO << "Falcon cycles-cluster: " << num_tris << " triangles -> " << num_clusters
+           << (by_tree ? " clusters (tree clusters)" : " clusters") << ", CLAS " << string_human_readable_size(clas_sizes.outputSizeInBytes)
+           << ", GAS " << string_human_readable_size(gas_sizes.outputSizeInBytes)
+           << " (bytes=" << (clas_sizes.outputSizeInBytes + gas_sizes.outputSizeInBytes)
+           << " seconds=" << (time_dt() - falcon_clas_start) << ")";
 
   return !have_error();
 }
@@ -1677,6 +1919,14 @@ void OptiXDevice::build_bvh(BVH *bvh, Progress &progress, bool refit)
       const Attribute *attr_P = mesh->attributes.find(ATTR_STD_POSITION);
       if (pipeline_options.usesMotionBlur && mesh->get_use_motion_blur() && attr_P->has_motion()) {
         num_motion_steps = mesh->get_motion_steps();
+      }
+
+      /* Falcon cycles-cluster: a static mesh becomes clusters (CLAS) and a GAS over them. */
+      if (use_clusters && num_motion_steps == 1) {
+        if (!build_cluster_blas(bvh_optix, mesh)) {
+          progress.set_error("Failed to build OptiX cluster acceleration structure");
+        }
+        return;
       }
 
       device_vector<int> index_data(this, "optix temp index data", MEM_READ_ONLY);
@@ -2019,6 +2269,7 @@ void OptiXDevice::release_bvh(BVH *bvh)
 
   delayed_free_bvh_memory.emplace_back(std::move(bvh_optix->as_data));
   delayed_free_bvh_memory.emplace_back(std::move(bvh_optix->motion_transform_data));
+  delayed_free_bvh_memory.emplace_back(std::move(bvh_optix->clas_data));
   bvh_optix->traversable_handle = 0;
 }
 

@@ -80,6 +80,12 @@ KERNEL_STRUCT_MEMBER(shadow_path,
                      float,
                      bsdf_eval_average,
                      KernelFeatureRequest(KERNEL_FEATURE_PATH_TRACING, KERNEL_FEATURE_LIGHT_TREE))
+/* Falcon cycles-cluster: copied from the main path (film/falcon_surface_cache.h). */
+KERNEL_STRUCT_MEMBER(shadow_path, int, falcon_sc_slot, KERNEL_FEATURE_FALCON_SURFACE_CACHE)
+KERNEL_STRUCT_MEMBER(shadow_path,
+                     PackedSpectrum,
+                     falcon_sc_throughput,
+                     KERNEL_FEATURE_FALCON_SURFACE_CACHE)
 KERNEL_STRUCT_END(shadow_path)
 
 /********************************** Shadow Ray *******************************/

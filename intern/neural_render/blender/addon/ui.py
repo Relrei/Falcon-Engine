@@ -370,22 +370,29 @@ class NEURAL_RENDER_RENDER_PT_sampling_render(NeuralRenderButtonsPanel, Panel):
         sub.active = cscene.use_adaptive_sampling
         sub.prop(cscene, "adaptive_threshold", text="")
 
+        # 11-22 本人: with Unlimited the sample settings are greyed out, the Time Limit stays.
         unlimited = cscene.use_unlimited_render and not cscene.use_denoising
         heading.active = not unlimited
         col = layout.column(align=True)
-        col.active = not unlimited
+        sub = col.column(align=True)
+        sub.active = not unlimited
         if cscene.use_adaptive_sampling:
-            col.prop(cscene, "samples", text="Max Samples")
-            col.prop(cscene, "adaptive_min_samples", text="Min Samples")
+            sub.prop(cscene, "samples", text="Max Samples")
+            sub.prop(cscene, "adaptive_min_samples", text="Min Samples")
         else:
-            col.prop(cscene, "samples", text="Samples")
+            sub.prop(cscene, "samples", text="Samples")
         col.prop(cscene, "time_limit")
-        # Render until stopped; denoising runs at the end only, so it has to be off.
+        # 11-15 本人: render until stopped; denoising runs at the end only, so it has to be off.
         row = layout.row()
         row.active = not cscene.use_denoising
         row.prop(cscene, "use_unlimited_render")
         if cscene.use_unlimited_render and cscene.use_denoising:
             layout.label(text="Turn denoising off to render without a limit", icon='INFO')
+        col = layout.column(align=True)
+        col.prop(cscene, "display_update")
+        sub = col.row(align=True)
+        sub.active = cscene.display_update == 'SAMPLES'
+        sub.prop(cscene, "display_update_samples")
 
 
 class NEURAL_RENDER_RENDER_PT_sampling_render_denoise(NeuralRenderButtonsPanel, Panel):
@@ -716,7 +723,7 @@ class NEURAL_RENDER_RENDER_PT_light_paths(NeuralRenderButtonsPanel, Panel):
 
 
 class NEURAL_RENDER_RENDER_PT_light_paths_dlss_viewport(NeuralRenderButtonsPanel, Panel):
-    # Falcon: while the checkbox is off, Falcon's own values are used for
+    # Falcon 11-14 本人「ライトパスはチェック項目作って外れている間はこっちで調整した値にしたい」(値は Falcon が決める):
     # the bounces of the DLSS viewport (blender/sync.h NeuralViewportLightPaths).
     bl_label = "Neural Rendering Viewport"
     bl_parent_id = "NEURAL_RENDER_RENDER_PT_light_paths"
@@ -835,10 +842,10 @@ class NEURAL_RENDER_RENDER_PT_light_paths_bidirectional(NeuralRenderButtonsPanel
         NEURAL_RENDER_PT_caustics_presets.draw_panel_header(self.layout)
 
     def draw(self, context):
-        # The panel holds the mode, the device (CPU, GPU, GPU+CPU) and the detailed settings. While
-        # Bidirectional is off, the photon mapping items are greyed out.
-        # SMS / MNEE work with and without Bidirectional (kernel/integrator/mnee.h), so their Method
-        # stays usable; the bidirectional items are shown, grayed and locked while it is off.
+        # 11-21 本人「パネルの中はモード切り替えとCPU,GPU,CPU+GPUの処理方法の選択 あとは細かく調整できる項目」
+        # 「双方向のチェックマークが外れてたらフォトンマッピング系はグレーでおせないようにしよう」.
+        # The items of the methods not chosen are shown, grayed and locked (MNEE / SMS do not run with
+        # the bidirectional methods: scene/scene.cpp update_kernel_features()).
         # Keep Photon Map is always on (blender/sync.cpp), so it is not shown.
         layout = self.layout
         layout.use_property_split = True
@@ -847,20 +854,19 @@ class NEURAL_RENDER_RENDER_PT_light_paths_bidirectional(NeuralRenderButtonsPanel
         cscene = context.scene.cycles
         use_bidir = cscene.use_bidirectional
 
-        layout.prop(cscene, "use_bidirectional", text="Bidirectional")
-
         col = layout.column()
         col.active = show_device_active(context)
         col.prop(cscene, "device")
 
-        layout.prop(cscene, "caustics_unidir_mode", text="Method")
-        row = layout.row()
-        row.enabled = use_bidir
-        row.prop(cscene, "bidirectional_mode", text="Mode")
+        # 11-23 本人「方式にまとめて」「チェックも消して 1 つに」: one Method in place of the Bidirectional
+        # checkbox, its Mode and the MNEE / SMS method (properties.py caustics_method).
+        layout.prop(cscene, "caustics_method", text="Method")
 
         header, body = layout.panel("falcon_caustics_manifold", default_closed=True)
+        header.enabled = not use_bidir
         header.label(text="SMS" if cscene.caustics_unidir_mode == 'SMS' else "MNEE")
         if body:
+            body.enabled = not use_bidir
             col = body.column(align=True)
             if cscene.caustics_unidir_mode == 'SMS':
                 col.prop(cscene, "sms_max_iterations")
@@ -886,7 +892,7 @@ class NEURAL_RENDER_RENDER_PT_light_paths_bidirectional(NeuralRenderButtonsPanel
             col = body.column()
             col.prop(cscene, "bidirectional_max_light_bounces", text="Light Bounces")
 
-        # Override works on photon mapping only, so it is available only while photon mapping is used.
+        # 11-21 本人「オーバーライトはフォトンマップ限定でやろうと思ってる」: only while photon mapping is used.
         use_override = use_bidir and cscene.use_bidirectional_photon_mapping
         header, body = layout.panel("falcon_caustics_override", default_closed=True)
         header.enabled = use_override
@@ -904,6 +910,9 @@ class NEURAL_RENDER_RENDER_PT_light_paths_bidirectional(NeuralRenderButtonsPanel
             col.prop(cscene, "bidirectional_glow_radius")
             col.separator()
             col.prop(cscene, "bidirectional_dispersion")
+            sub = col.column()
+            sub.active = cscene.bidirectional_dispersion > 0.0
+            sub.prop(cscene, "use_bidirectional_dispersion_folds")
 
 
 class NEURAL_RENDER_RENDER_PT_light_paths_fast_gi(NeuralRenderButtonsPanel, Panel):
@@ -1060,6 +1069,48 @@ class NEURAL_RENDER_RENDER_PT_film_pixel_filter(NeuralRenderButtonsPanel, Panel)
         col.prop(cscene, "pixel_filter_type", text="Type")
         if cscene.pixel_filter_type != 'BOX':
             col.prop(cscene, "filter_width", text="Width")
+
+
+class NEURAL_RENDER_RENDER_PT_falcon_cluster(NeuralRenderButtonsPanel, Panel):
+    """Falcon cycles-cluster: temporary panel until its place is decided (2026-11-23 本人
+    「パネル場所はまだ決まってないけど…一時的に新規項目追加してそこで管理」)."""
+    bl_label = "Falcon Clusters (Temporary)"
+    bl_options = {'DEFAULT_CLOSED'}
+
+    def draw_header(self, context):
+        self.layout.prop(context.scene.cycles, "falcon_cluster_lod", text="")
+
+    def draw(self, context):
+        layout = self.layout
+        layout.use_property_split = True
+        layout.use_property_decorate = False
+        cscene = context.scene.cycles
+        layout.active = cscene.falcon_cluster_lod
+
+        layout.prop(cscene, "falcon_cluster_lod_pixels")
+
+        col = layout.column(heading="Distance", align=True)
+        col.prop(cscene, "falcon_cluster_lod_use_distance", text="Limits")
+        sub = col.column(align=True)
+        sub.active = cscene.falcon_cluster_lod_use_distance
+        sub.prop(cscene, "falcon_cluster_lod_near")
+        sub.prop(cscene, "falcon_cluster_lod_far")
+        sub.prop(cscene, "falcon_cluster_lod_far_pixels")
+
+        col = layout.column(heading="Triangles", align=True)
+        col.prop(cscene, "falcon_cluster_lod_use_limit", text="Limit")
+        sub = col.column(align=True)
+        sub.active = cscene.falcon_cluster_lod_use_limit
+        sub.prop(cscene, "falcon_cluster_lod_max_triangles")
+
+        col = layout.column(heading="Viewport", align=True)
+        col.prop(cscene, "falcon_cluster_lod_live", text="Cut Again on Camera Move")
+        sub = col.column(align=True)
+        sub.active = cscene.falcon_cluster_lod_live
+        sub.prop(cscene, "falcon_cluster_lod_live_samples")
+        sub.prop(cscene, "falcon_cluster_lod_live_move")
+
+        layout.prop(cscene, "falcon_cluster_lod_normal")
 
 
 class NEURAL_RENDER_RENDER_PT_performance(NeuralRenderButtonsPanel, Panel):
@@ -2339,8 +2390,9 @@ class NEURAL_RENDER_MATERIAL_PT_fast_caustics(NeuralRenderButtonsPanel, Panel):
 
     @classmethod
     def poll(cls, context):
-        mat = context.material
-        return mat and (not mat.grease_pencil) and NeuralRenderButtonsPanel.poll(context)
+        # Hidden (2026-11-26): Fast Caustics is integrated into Principled BSDF's Caustics panel,
+        # so showing this standalone material panel caused duplicate UI.
+        return False
 
     def draw_header(self, context):
         mat = context.material
@@ -2738,6 +2790,10 @@ class NEURAL_RENDER_VIEW3D_PT_shading_render_pass(NeuralRenderShadingButtonsPane
 
         layout = self.layout
         layout.prop(shading.cycles, "render_pass", text="")
+        # Falcon cycles-cluster: a view layer AOV (FALCON_VIEW passes), shown while the pass
+        # above is Combined. Only the AOV entries of this list are read by Cycles.
+        if context.view_layer.aovs:
+            layout.prop(shading, "render_pass", text="AOV")
 
 
 class NEURAL_RENDER_VIEW3D_PT_shading_debug(NeuralRenderDebugButtonsPanel,
@@ -2900,6 +2956,7 @@ classes = (
     NEURAL_RENDER_RENDER_PT_film,
     NEURAL_RENDER_RENDER_PT_film_pixel_filter,
     NEURAL_RENDER_RENDER_PT_film_transparency,
+    NEURAL_RENDER_RENDER_PT_falcon_cluster,
     NEURAL_RENDER_RENDER_PT_performance,
     NEURAL_RENDER_RENDER_PT_performance_compositor,
     NEURAL_RENDER_RENDER_PT_performance_compositor_denoise_settings,

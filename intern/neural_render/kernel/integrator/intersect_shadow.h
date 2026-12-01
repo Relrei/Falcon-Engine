@@ -13,6 +13,10 @@
 #include "kernel/integrator/state_flow.h"
 #include "kernel/integrator/state_util.h"
 
+#include "util/atomic.h" /* Falcon cycles-cluster: falcon_cluster_heat_shadow. */
+
+#include "kernel/integrator/falcon_view.h" /* Falcon cycles-cluster. */
+
 CCL_NAMESPACE_BEGIN
 
 /* Visibility for the shadow ray. */
@@ -149,6 +153,43 @@ ccl_device bool integrate_intersect_shadow_transparent(KernelGlobals kg,
 }
 #endif
 
+/* Falcon cycles-cluster: the light side of the hit counts (FALCON_CLUSTER_LOD_HEAT_OUT). Cycles
+ * traces no paths from the lights, so the surfaces that block shadow rays are counted instead:
+ * they are what casts the shadows that are seen. The first blocker from the shading point is
+ * found with a closest hit (only while counting) and gets 1 for shadows of points seen directly
+ * or through perfect mirrors and glass, 1/16 after a diffuse bounce, 1/4 otherwise. */
+ccl_device_inline void falcon_cluster_heat_shadow(KernelGlobals kg,
+                                                  ConstIntegratorShadowState state,
+                                                  const ccl_private Ray *ray,
+                                                  const uint visibility)
+{
+  if (!kernel_data.integrator.falcon_cluster_heat ||
+      (kernel_data.integrator.falcon_cluster_heat == 2 &&
+       (INTEGRATOR_STATE(state, shadow_path, sample) & 1u)))
+  {
+    /* Shadows of paths from the lights are not counted (falcon_heat_light.h). */
+    return;
+  }
+  constexpr const uint opaque_mask = SHADOW_CATCHER_VISIBILITY_SHIFT(
+                                         PATH_RAY_VISIBILITY_SHADOW_OPAQUE) |
+                                     PATH_RAY_VISIBILITY_SHADOW_OPAQUE;
+  Intersection isect ccl_optional_struct_init;
+  if (!scene_intersect(kg, ray, visibility & opaque_mask, &isect) || isect.prim == PRIM_NONE ||
+      !(isect.type & PRIMITIVE_TRIANGLE))
+  {
+    return;
+  }
+  const uint32_t path_flag = INTEGRATOR_STATE(state, shadow_path, flag);
+  float weight = 0.25f;
+  if (path_flag & PATH_RAY_DIFFUSE_ANCESTOR) {
+    weight = 1.0f / 16.0f;
+  }
+  else if (INTEGRATOR_STATE(state, shadow_path, bounce) == 0 || (path_flag & PATH_RAY_SINGULAR)) {
+    weight = 1.0f;
+  }
+  atomic_add_and_fetch_float(&kernel_data_array(falcon_cluster_heat)[5 * isect.prim + 2], weight);
+}
+
 ccl_device void integrator_intersect_shadow(KernelGlobals kg, IntegratorShadowState state)
 {
   PROFILING_INIT(kg, PROFILING_INTERSECT_SHADOW);
@@ -159,6 +200,7 @@ ccl_device void integrator_intersect_shadow(KernelGlobals kg, IntegratorShadowSt
   integrator_state_read_shadow_ray_self(state, &ray);
   /* Compute visibility. */
   const uint visibility = integrate_intersect_shadow_visibility(state);
+  const long long falcon_t0 = falcon_view_clock();
 
 #ifdef __TRANSPARENT_SHADOWS__
   /* TODO: compile different kernels depending on this? Especially for OptiX
@@ -169,8 +211,11 @@ ccl_device void integrator_intersect_shadow(KernelGlobals kg, IntegratorShadowSt
 #else
   const bool opaque_hit = integrate_intersect_shadow_opaque(kg, state, &ray, visibility);
 #endif
+  /* Falcon cycles-cluster: time of the shadow hit search for the falcon_bvh pass. */
+  falcon_view_write_shadow(kg, state, falcon_view_clock() - falcon_t0);
 
   if (opaque_hit) {
+    falcon_cluster_heat_shadow(kg, state, &ray, visibility);
     /* Hit an opaque surface, shadow path ends here. */
     integrator_shadow_path_terminate(state, DEVICE_KERNEL_INTEGRATOR_INTERSECT_SHADOW);
     return;

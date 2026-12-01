@@ -202,6 +202,11 @@ class PathTraceWorkGPU : public PathTraceWork {
    * the size of the integrator_state_ buffer so can avoid iterating over the
    * full buffer. */
   int max_active_main_path_index_;
+
+  /* Falcon cycles-cluster: rounds of image cache misses and their host time. */
+  int falcon_miss_rounds_ = 0;
+  int falcon_miss_rounds_logged_ = 0;
+  double falcon_miss_seconds_ = 0.0;
 };
 
 CCL_NAMESPACE_END

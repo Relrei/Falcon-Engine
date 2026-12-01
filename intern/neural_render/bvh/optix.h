@@ -22,6 +22,9 @@ class BVHOptiX : public BVH {
   uint64_t traversable_handle;
   unique_ptr<device_only_memory<char>> as_data;
   unique_ptr<device_only_memory<char>> motion_transform_data;
+  /* Falcon cycles-cluster: the cluster acceleration structures (CLAS) a cluster GAS points to.
+   * Kept as long as the GAS in `as_data`. */
+  unique_ptr<device_only_memory<char>> clas_data;
 
   BVHOptiX(const BVHParams &params,
            const vector<Geometry *> &geometry,

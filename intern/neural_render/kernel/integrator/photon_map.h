@@ -2,7 +2,8 @@
  *
  * SPDX-License-Identifier: Apache-2.0
  *
- * Falcon Cycles-expansion photon mapping for caustics (LuxCore's PhotonGI caustic cache as the model; written for the Cycles kernel).
+ * Falcon Cycles-expansion photon mapping for caustics (11-15 本人「1~3を入れてみて実際に機能するか
+ * 見てみたい」, LuxCore's PhotonGI caustic cache as the model; written for the Cycles kernel).
  *
  * At the start of a frame a photon pass sends light paths (kernel/integrator/init_from_light.h) and
  * stores a photon where a path that went through one or more nearly specular bounces reaches a nearly
@@ -102,7 +103,7 @@ ccl_device float photon_map_nee_kept_share(KernelGlobals kg,
 }
 
 /* Photon pass: store a photon at this nearly diffuse vertex of a light path. */
-/* Caustics Override Dispersion (red, green and blue split, apart from the materials' dispersion):
+/* Caustics Override Dispersion (11-21 本人「分散(マテリアルの分散とは別)RGBでの分離する方も使えるように」):
  * each light path of the photon pass carries one of red, green and blue, chosen from its pixel and
  * sample, so the same along the path. */
 ccl_device_inline int photon_map_dispersion_channel(ConstIntegratorState state)
@@ -114,13 +115,19 @@ ccl_device_inline int photon_map_dispersion_channel(ConstIntegratorState state)
 
 /* The refracting closures of this vertex of a light path of the photon pass bend the path's
  * channel more or less: the index of refraction minus 1 times 1 - 0.2 Dispersion for red, as it is
- * for green, 1 + 0.2 Dispersion for blue (the closure IOR is already 1 / IOR on a back face). */
+ * for green, 1 + 0.2 Dispersion for blue (the closure IOR is already 1 / IOR on a back face).
+ * Past 0.2 Dispersion = 0.5 red goes on as 0.25 / (0.2 Dispersion), so that it never stops bending
+ * (the higher limit of 11-23 本人「上限上げたい」; the same up to 2.5 as before). */
 ccl_device_inline void photon_map_disperse(KernelGlobals kg,
                                            ConstIntegratorState state,
                                            ccl_private ShaderData *sd)
 {
-  const float scale = 1.0f + 0.2f * kernel_data.integrator.nr_caustic_dispersion *
-                                 float(photon_map_dispersion_channel(state) - 1);
+  const float x = 0.2f * kernel_data.integrator.nr_caustic_dispersion;
+  const int channel = photon_map_dispersion_channel(state);
+  const float scale = (channel == 2) ? 1.0f + x :
+                      (channel == 1) ? 1.0f :
+                      (x <= 0.5f)    ? 1.0f - x :
+                                       0.25f / x;
   for (int c = 0; c < sd->num_closure; c++) {
     ccl_private ShaderClosure *sc = &sd->closure[c];
     if (!(CLOSURE_IS_GLASS(sc->type) || CLOSURE_IS_REFRACTION(sc->type))) {
@@ -182,6 +189,91 @@ ccl_device_forceinline void photon_map_store(KernelGlobals kg,
   }
 }
 
+/* Bake photon GI (NR_BIDIR_BAKE_GI_FLAG): the light leaving this nearly diffuse vertex towards the
+ * path from all the photons within the radius (direct and indirect light alike), a plain disc:
+ *
+ *   L = sum over the photons within r of f(wi, wo) * power / (pi r^2) / light paths
+ *
+ * Without the looks of the caustic gather (spread, glow, sharpness, line boost, strength). */
+ccl_device Spectrum photon_map_gather_gi(KernelGlobals kg, ccl_private ShaderData *sd)
+{
+  const float r = kernel_data.integrator.nr_photon_radius;
+  const uint size = uint(kernel_data.integrator.nr_photon_grid_size);
+  if (!(r > 0.0f) || size == 0 || kernel_data_array(nr_photon_cells) == nullptr) {
+    return zero_spectrum();
+  }
+  const float r2 = r * r;
+  const int3 base = photon_map_cell(sd->P, r);
+  const ccl_global uint *cells = kernel_data_array(nr_photon_cells);
+  const ccl_global float4 *photons = kernel_data_array(nr_photons);
+
+  uint buckets[27];
+  int num_buckets = 0;
+  uint total = 0;
+  for (int dz = -1; dz <= 1; dz++) {
+    for (int dy = -1; dy <= 1; dy++) {
+      for (int dx = -1; dx <= 1; dx++) {
+        const uint h = photon_map_cell_hash(make_int3(base.x + dx, base.y + dy, base.z + dz), size);
+        bool seen = false;
+        for (int b = 0; b < num_buckets; b++) {
+          seen |= (buckets[b] == h);
+        }
+        if (!seen) {
+          buckets[num_buckets++] = h;
+          total += cells[h + 1] - cells[h];
+        }
+      }
+    }
+  }
+  if (total == 0) {
+    return zero_spectrum();
+  }
+  /* At most NR_PHOTON_GATHER_MAX looked at, every stride-th one weighted by the stride. */
+  const uint stride = (total + NR_PHOTON_GATHER_MAX - 1) / NR_PHOTON_GATHER_MAX;
+  uint next = (stride > 1) ? hash_uint3(__float_as_uint(sd->P.x),
+                                        __float_as_uint(sd->P.y),
+                                        __float_as_uint(sd->P.z)) %
+                                 stride :
+                             0;
+  uint offset = 0;
+  Spectrum sum = zero_spectrum();
+  for (int b = 0; b < num_buckets; b++) {
+    const uint start = cells[buckets[b]];
+    const uint len = cells[buckets[b] + 1] - start;
+    for (; next < offset + len; next += stride) {
+      const uint i = start + (next - offset);
+      const float4 p = photons[3 * i];
+      const float3 d = make_float3(p.x, p.y, p.z) - sd->P;
+      if (dot(d, d) > r2) {
+        continue;
+      }
+      const float4 w = photons[3 * i + 1];
+      const float4 q = photons[3 * i + 2];
+      if (dot(make_float3(p.w, w.w, q.w), sd->Ng) < NR_PHOTON_NORMAL_MIN_COS) {
+        continue;
+      }
+      const float3 wi = make_float3(w.x, w.y, w.z);
+      const float cos_in = dot(wi, sd->N);
+      if (!(fabsf(cos_in) > 1e-4f)) {
+        continue;
+      }
+      Spectrum f = zero_spectrum();
+      for (int c = 0; c < sd->num_closure; c++) {
+        const ccl_private ShaderClosure *sc = &sd->closure[c];
+        if (!CLOSURE_IS_BSDF(sc->type)) {
+          continue;
+        }
+        float pdf = 0.0f;
+        f += bsdf_eval(kg, sd, sc, wi, &pdf) * sc->weight;
+      }
+      /* bsdf_eval() includes the cosine, which the arriving power already has. */
+      sum += f * rgb_to_spectrum(make_float3(q.x, q.y, q.z)) / fabsf(cos_in);
+    }
+    offset += len;
+  }
+  return sum * (float(stride) * kernel_data.integrator.nr_photon_inv_paths / (M_PI_F * r2));
+}
+
 /* Camera path: the caustic radiance at this vertex from the photons around it, through its nearly
  * diffuse closures. */
 ccl_device Spectrum photon_map_gather(KernelGlobals kg, ccl_private ShaderData *sd, const uint sample)
@@ -192,14 +284,14 @@ ccl_device Spectrum photon_map_gather(KernelGlobals kg, ccl_private ShaderData *
     return zero_spectrum();
   }
   const float r2 = r * r;
-  /* Caustic Spread (stronger and wider caustics with the same photons): gather around a point
+  /* Caustic Spread (11-18 本人「折り返しの量は維持しつつ強度を上げて、範囲も」): gather around a point
    * moved along the surface, Gaussian with sigma (spread - 1) times the radius. The same photons a
    * gather (a wider radius took 1.6 times as long at 2); the samples average it. The move is the same
    * for every pixel of a sample, so that neighbouring pixels read neighbouring photons (a move of
    * its own per pixel scattered the reads: 13% slower at 2). */
   float3 P = sd->P;
   float spread = kernel_data.integrator.nr_caustic_spread;
-  /* Caustics Override Glow (sharp lines with a thin spread around them): besides the caustic
+  /* Caustics Override Glow (11-21 本人「くっきり見える筋と薄く広がる感じ」): besides the caustic
    * itself, Glow times its light blurred Glow Radius photon radii wide. Each gather is one or the
    * other, chosen per pixel (one for the whole frame flickered between them), weighted so that the
    * samples add up to both. The fold lines are not blurred, unlike Caustic Spread. */
@@ -207,7 +299,9 @@ ccl_device Spectrum photon_map_gather(KernelGlobals kg, ccl_private ShaderData *
   float glow_weight = 1.0f;
   bool is_glow = false;
   if (glow > 0.0f) {
-    const float q = clamp(glow / (1.0f + glow), 0.05f, 0.95f);
+    /* Cap glow probability at 0.5 so the sharp caustic keeps at least 50% of samples (weight <= 2)
+     * instead of starving and producing extreme fireflies at high glow values. */
+    const float q = clamp(glow / (1.0f + glow), 0.05f, 0.50f);
     const float u = float(hash_uint3(__float_as_uint(sd->P.x) ^ sample,
                                      __float_as_uint(sd->P.y),
                                      __float_as_uint(sd->P.z) ^ 0x68bc21ebu) >>
@@ -220,7 +314,11 @@ ccl_device Spectrum photon_map_gather(KernelGlobals kg, ccl_private ShaderData *
     }
   }
   if (spread > 1.0f) {
-    const uint h = hash_uint(sample * 0x9E3779B1u + 0x5bd1e995u);
+    const uint h = is_glow ?
+                       hash_uint3(__float_as_uint(sd->P.x) ^ (sample * 0x9E3779B1u),
+                                  __float_as_uint(sd->P.y) ^ 0x5bd1e995u,
+                                  __float_as_uint(sd->P.z) ^ (sample * 0x85ebca6bu)) :
+                       hash_uint(sample * 0x9E3779B1u + 0x5bd1e995u);
     const float u1 = (float(h & 0xffffu) + 0.5f) * (1.0f / 65536.0f);
     const float u2 = float(h >> 16) * (1.0f / 65536.0f);
     float3 T, B;
@@ -261,7 +359,7 @@ ccl_device Spectrum photon_map_gather(KernelGlobals kg, ccl_private ShaderData *
    * light (11-15: the caustic seen through the window test's glass ball, 1.74 against 2.99). */
   /* With Caustic Spread the caustics are blurred, so fewer photons a gather do: at most
    * NR_PHOTON_GATHER_MAX / (4 spread^2), at least 256. A wider caustic has more pixels gathering, and
-   * looking at them all took 1.5 times as long at 2 (a test scene, photon mapping only). */
+   * looking at them all took 1.5 times as long at 2 (11-18 the center test, photon mapping only). */
   const uint gather_max = (spread > 1.0f) ?
                               max(256u, uint(float(NR_PHOTON_GATHER_MAX) / (4.0f * spread * spread))) :
                               NR_PHOTON_GATHER_MAX;
@@ -302,24 +400,44 @@ ccl_device Spectrum photon_map_gather(KernelGlobals kg, ccl_private ShaderData *
   if (within == 0) {
     return zero_spectrum();
   }
+  /* Average photons per gather for this frame (stored in nr_caustic_pad1), so crowd-based
+   * Override features (Line Boost, Folds Only, Sharpness) stay responsive even when the gather
+   * radius is clamped by scene extent or shrunk progressively. */
+  const float avg_k = (kernel_data.integrator.nr_caustic_pad1 > 0.0f) ?
+                          kernel_data.integrator.nr_caustic_pad1 :
+                          NR_PHOTON_GATHER_K;
   /* Caustics Override Sharpness: a narrower gather, and a smaller narrowest one where the photons
-   * crowd, for thinner fold lines (and more noise). Not for the glow. */
+   * crowd, for thinner fold lines (and more noise). Not for the glow (glow keeps full r to stay
+   * smooth without spikes when jitter hits a caustic core). */
   const float sharpness = is_glow ? 0.0f : kernel_data.integrator.nr_caustic_sharpness;
-  const float r_gather = ((float(within) > NR_PHOTON_GATHER_K) ?
-                              r * fmaxf(sqrtf(NR_PHOTON_GATHER_K / float(within)),
-                                        NR_PHOTON_GATHER_MIN_RADIUS * (1.0f - 0.75f * sharpness)) :
-                              r) *
-                         (1.0f - 0.6f * sharpness);
+  const float r_gather = is_glow ?
+                             r :
+                             (((float(within) > avg_k) ?
+                                   r * fmaxf(sqrtf(avg_k / float(within)),
+                                             NR_PHOTON_GATHER_MIN_RADIUS * (1.0f - 0.75f * sharpness)) :
+                                   r) *
+                              (1.0f - 0.6f * sharpness));
   const float r2_gather = r_gather * r_gather;
-  /* Caustics Override Line Boost: brighter where the photons crowd more than NR_PHOTON_GATHER_K in
+  /* Caustics Override Line Boost: brighter where the photons crowd more than avg_k in
    * the frame's radius (the fold lines and the focus), by the photon density to the power of half
    * the boost; the rest stays as it is. Not for the glow. */
   float line_boost = 1.0f;
   if (!is_glow && kernel_data.integrator.nr_caustic_line_boost > 0.0f) {
-    const float crowd = float(within) * float(stride) / NR_PHOTON_GATHER_K;
+    const float crowd = float(within) * float(stride) / avg_k;
     if (crowd > 1.0f) {
-      line_boost = fminf(powf(crowd, 0.5f * kernel_data.integrator.nr_caustic_line_boost), 64.0f);
+      line_boost = fminf(powf(crowd, 0.5f * kernel_data.integrator.nr_caustic_line_boost),
+                         4096.0f);
     }
+  }
+  /* Caustics Override Dispersion, Folds Only: the photons keep their colour where they crowd more
+   * than avg_k in the frame's radius (as for Line Boost), fully from 4 times that, and
+   * give plain light (the mean of their three channels) where they do not, and in the glow. */
+  float fold_colour = 1.0f;
+  if ((kernel_data.integrator.bidirectional_pad1 & NR_BIDIR_DISPERSION_FOLDS_FLAG) &&
+      kernel_data.integrator.nr_caustic_dispersion > 0.0f)
+  {
+    const float crowd = float(within) * float(stride) / avg_k;
+    fold_colour = is_glow ? 0.0f : clamp((crowd - 1.0f) * (1.0f / 3.0f), 0.0f, 1.0f);
   }
 
   next = first;
@@ -359,14 +477,18 @@ ccl_device Spectrum photon_map_gather(KernelGlobals kg, ccl_private ShaderData *
         float pdf = 0.0f;
         f += bsdf_eval(kg, sd, sc, wi, &pdf) * sc->weight;
       }
-      /* Crisp overlapping caustic edge weighting (10.0 base sharpness, no extra UI knob):
-       * Jensen cone kernel (3*(1 - d/r)) combined with a sharp peak core keeps overlapping
-       * caustic ribbon edges crisp and luminous without blurring into flat discs. */
+      /* Normalized Jensen cone filter (3*(1 - d/r)): integrates to 1.0 over the gather disc and
+       * avoids the grainy per-photon pinprick noise caused by sharp Gaussian core spikes. */
       const float dist_ratio = sqrtf(dot(d, d) / max(r2_gather, 1e-10f));
       const float cone_w = max(1.0f - dist_ratio, 0.0f);
-      const float edge_w = 1.65f * cone_w + 0.55f * expf(-10.0f * dist_ratio * dist_ratio);
+      const float edge_w = 3.0f * cone_w;
       /* bsdf_eval() includes the cosine, which the arriving power already has. */
-      sum += f * rgb_to_spectrum(make_float3(q.x, q.y, q.z)) * (edge_w / fabsf(cos_in));
+      float3 rgb = make_float3(q.x, q.y, q.z);
+      if (fold_colour < 1.0f) {
+        const float plain = (rgb.x + rgb.y + rgb.z) * (1.0f / 3.0f);
+        rgb = plain + fold_colour * (rgb - make_float3(plain, plain, plain));
+      }
+      sum += f * rgb_to_spectrum(rgb) * (edge_w / fabsf(cos_in));
     }
     offset += len;
   }

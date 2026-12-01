@@ -17,7 +17,7 @@ from bpy.types import Operator
 
 
 FFC_GROUP_NAME = "Fake Fast Caustics (FFC)"
-# FFC stays, and the bidirectional caustics get a material node of their own (BD).
+# 11-20 本人「FFCは残しつつ双方向もBDとして専用のBSDFマテリアルが欲しい」.
 BD_GROUP_NAME = "Bidirectional Caustics (BD)"
 BD_USAGE_INPUTS = ("BD Caustics Weight",)
 
@@ -383,7 +383,7 @@ def ensure_bd_node_group() -> bpy.types.ShaderNodeTree:
 
 
 # --- Principled BSDF "Bidirectional" follows the render's Caustics panel ---
-# When the caustics method changes, the Principled BSDF items switch with it.
+# 11-20 本人「コースティックスの処理方法が切り替わったらPSDFの項目も自動で切り替わるようにしたい」.
 # The Principled BSDF shows its Fast Caustics items while "Bidirectional" is off and the BD items while
 # it is on (source/blender/nodes/shader/nodes/node_shader_bsdf_principled.cc).
 
@@ -419,7 +419,7 @@ def sync_principled_bidirectional(scene=None):
 
 # Materials used by no object never show up in depsgraph.updates, so a material made after the
 # toggle (or appended) without being assigned would keep the old value. When the number of
-# materials or node groups changes, everything is synced once.
+# materials or node groups changes, everything is synced once (11-21 本人「付いてくるようにする」).
 _data_counts = None
 
 

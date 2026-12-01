@@ -2,7 +2,8 @@
  *
  * SPDX-License-Identifier: Apache-2.0
  *
- * Falcon Cycles-expansion: bidirectional light tracing, the paths that start at the lights.
+ * Falcon Cycles-expansion: bidirectional light tracing, the paths that start at the lights
+ * (11-14 本人「双方向は作って使えるようにしたい」「参考にしてかこう」).
  *
  * The scheme follows LuxCore's hybrid back/forward path tracing (LuxCoreRender, Apache License
  * 2.0, src/slg/engines/pathtracer.cpp RenderLightSample() and ConnectToEye(),
@@ -113,12 +114,29 @@ ccl_device_inline bool light_trace_light_supported(KernelGlobals kg, const int t
 ccl_device_inline bool photon_mapping_active(KernelGlobals kg)
 {
   return (kernel_data.integrator.bidirectional_strategies & BIDIR_STRATEGY_PHOTON_MAPPING) != 0 &&
+         kernel_data.integrator.nr_photon_count > 0 &&
+         !(kernel_data.integrator.bidirectional_pad1 & NR_BIDIR_BAKE_GI_FLAG);
+}
+
+/* The bake gathers its indirect light from the photons (NR_BIDIR_BAKE_GI_FLAG). */
+ccl_device_inline bool photon_gi_active(KernelGlobals kg)
+{
+  return (kernel_data.integrator.bidirectional_pad1 & NR_BIDIR_BAKE_GI_FLAG) != 0 &&
+         (kernel_data.integrator.bidirectional_strategies & BIDIR_STRATEGY_PHOTON_MAPPING) != 0 &&
          kernel_data.integrator.nr_photon_count > 0;
 }
 
 /* Which technique takes the caustics at the first not nearly specular vertex of a camera path:
  * light tracing on the first hit, photon mapping after a specular prefix, or on the first hit too
  * when light tracing is off. */
+/* Light tracing takes the caustics on the first hit of the camera paths (not while Caustics
+ * Override gives them to the photons). */
+ccl_device_inline bool light_trace_takes_first_hit(KernelGlobals kg)
+{
+  return light_trace_active(kg) &&
+         !(kernel_data.integrator.bidirectional_pad1 & NR_BIDIR_PHOTONS_FIRST_HIT_FLAG);
+}
+
 ccl_device_inline bool caustics_taken_at_first_hit(KernelGlobals kg)
 {
   return light_trace_active(kg) || photon_mapping_active(kg);

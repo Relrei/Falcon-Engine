@@ -7,6 +7,7 @@
 #include "kernel/types.h"
 
 #include "util/param.h"
+#include "util/string.h"
 
 namespace blender {
 struct View3D;
@@ -28,6 +29,9 @@ class BlenderViewportParameters {
   /* Film. */
   PassType display_pass;
   bool show_active_pixels;
+  /* Falcon cycles-cluster: a view layer AOV picked in the generic Render Pass of the viewport
+   * (shading.render_pass = "<AOV name>"), shown when the Cycles render pass is Combined. */
+  string display_aov_name;
 
   BlenderViewportParameters();
   BlenderViewportParameters(blender::bScreen *b_screen,

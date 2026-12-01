@@ -99,6 +99,11 @@ class Integrator : public Node {
   NODE_SOCKET_API(bool, use_bidirectional_manifold)
   NODE_SOCKET_API(int, bidirectional_max_light_bounces)
   NODE_SOCKET_API(bool, use_bidirectional_photon_cache)
+  NODE_SOCKET_API(bool, use_bidirectional_photons_first_hit)
+  NODE_SOCKET_API(bool, use_bidirectional_dispersion_folds)
+  NODE_SOCKET_API(bool, use_bake_photon_gi)
+  NODE_SOCKET_API(bool, use_bake_spatial_cache)
+  NODE_SOCKET_API(float, bake_spatial_cache_cell)
   NODE_SOCKET_API(bool, use_fast_caustics)
   NODE_SOCKET_API(float, fast_caustics_strength)
   NODE_SOCKET_API(float, fast_caustics_dispersion)
@@ -198,6 +203,14 @@ class Integrator : public Node {
   DenoiseParams get_denoise_params() const;
   GuidingParams get_guiding_params(const Device *device) const;
   BidirectionalParams get_bidirectional_params() const;
+  /* The bidirectional strategies that run on `device`: requested, implemented, and supported
+   * there (photon mapping also needs photons). */
+  uint active_bidirectional_strategies(const Device *device) const;
+  /* Fast Caustics (FFC) runs only while light tracing and photon mapping do not: the light paths
+   * stop at the surfaces the shadow rays see through, so with FFC on the bidirectional caustics of
+   * those objects never showed (11-23 本人「FFCがきどうしっぱなしで双方向有効にしてもうごかない」
+   * 「双方向で自動に止める」). */
+  bool fast_caustics_allowed_on(const Device *device) const;
 
   bool is_modified() const;
   void clear_modified();

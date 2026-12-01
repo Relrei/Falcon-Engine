@@ -177,6 +177,7 @@ set(SRC_KERNEL_FILM_HEADERS
   film/denoising_passes.h
   film/volume_guiding_denoise.h
   film/cryptomatte_passes.h
+  film/falcon_surface_cache.h
   film/light_passes.h
   film/read.h
   film/write.h
@@ -185,9 +186,12 @@ set(SRC_KERNEL_FILM_HEADERS
 set(SRC_KERNEL_INTEGRATOR_HEADERS
   integrator/displacement_shader.h
   integrator/init_from_bake.h
+  integrator/falcon_heat_light.h
   integrator/init_from_light.h
   integrator/light_path_start.h
   integrator/photon_map.h
+  integrator/falcon_view.h
+  integrator/falcon_surface_cache_shade.h
   integrator/init_from_camera.h
   integrator/intersect_dedicated_light.h
   integrator/intersect_closest.h

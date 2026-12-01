@@ -14,6 +14,11 @@
 
 #include "kernel/bvh/bvh.h"
 
+#include "util/atomic.h" /* Falcon cycles-cluster: falcon_cluster_heat_record. */
+
+#include "kernel/integrator/falcon_heat_light.h" /* Falcon cycles-cluster. */
+#include "kernel/integrator/falcon_view.h"       /* Falcon cycles-cluster. */
+
 CCL_NAMESPACE_BEGIN
 
 ccl_device_forceinline bool integrator_intersect_skip_lights(KernelGlobals kg,
@@ -348,6 +353,78 @@ ccl_device_forceinline void integrator_intersect_next_kernel_after_volume(
   }
 }
 
+/* Falcon cycles-cluster: add this hit to the triangle's counts, for choosing the cluster cut by
+ * where rays go (FALCON_CLUSTER_LOD_HEAT_OUT). Five counts per triangle: [5 * prim] rays seen
+ * directly or through perfect mirrors and glass (weight 1), [5 * prim + 1] the others, rough
+ * reflections a quarter and anything after a diffuse bounce 1/16, so the counts follow how
+ * sharply each surface is seen. [5 * prim + 2] is for the shadow rays (intersect_shadow.h).
+ * Paths started from a light (falcon_heat_light.h) add to [5 * prim + 3] with the same weights,
+ * and to [5 * prim + 4] (weight 1) when they arrive after a mirror, glass or glossy bounce with
+ * no diffuse bounce before: where caustics land. Each such landing is also written to
+ * falcon_cluster_caustic with the first and last surface the path bounced off, so the surfaces
+ * that cast a caustic are kept fine when it lands where the camera sees (save_heat). */
+ccl_device_inline void falcon_cluster_heat_record(KernelGlobals kg,
+                                                  IntegratorState state,
+                                                  const ccl_private Intersection *ccl_restrict
+                                                      isect,
+                                                  const uint32_t path_flag,
+                                                  const uint32_t path_visibility,
+                                                  const uint sample,
+                                                  const int bounce)
+{
+  if (!kernel_data.integrator.falcon_cluster_heat || isect->prim == PRIM_NONE ||
+      !(isect->type & PRIMITIVE_TRIANGLE))
+  {
+    return;
+  }
+  ccl_global float *counts = &kernel_data_array(falcon_cluster_heat)[5 * isect->prim];
+  if (falcon_heat_is_light_sample(kg, sample)) {
+    const bool diffuse = (path_flag & PATH_RAY_DIFFUSE_ANCESTOR);
+    atomic_add_and_fetch_float(&counts[3],
+                               diffuse                                  ? 1.0f / 16.0f :
+                               (bounce == 0 || (path_flag & PATH_RAY_SINGULAR)) ? 1.0f :
+                                                                          0.25f);
+    if (bounce > 0 && !diffuse &&
+        ((path_flag & PATH_RAY_SINGULAR) ||
+         (path_visibility & (PATH_RAY_VISIBILITY_GLOSSY | PATH_RAY_VISIBILITY_TRANSMIT))))
+    {
+      atomic_add_and_fetch_float(&counts[4], 1.0f);
+      /* The surface of the last hit bounced this ray: a caster. */
+      const int last = INTEGRATOR_STATE(state, path, falcon_last_prim);
+      if (last != PRIM_NONE) {
+        int first = INTEGRATOR_STATE(state, path, falcon_caster0);
+        if (first == PRIM_NONE) {
+          first = last;
+          INTEGRATOR_STATE_WRITE(state, path, falcon_caster0) = last;
+        }
+        INTEGRATOR_STATE_WRITE(state, path, falcon_caster1) = last;
+        const int cap = kernel_data.integrator.falcon_caustic_cap;
+        if (cap > 0) {
+          ccl_global uint *pairs = kernel_data_array(falcon_cluster_caustic);
+          const uint i = atomic_fetch_and_add_uint32(&pairs[0], 1);
+          if (i < uint(cap)) {
+            pairs[1 + 3 * i] = uint(isect->prim);
+            pairs[2 + 3 * i] = uint(first);
+            pairs[3 + 3 * i] = uint(last);
+          }
+        }
+      }
+    }
+    INTEGRATOR_STATE_WRITE(state, path, falcon_last_prim) = isect->prim;
+    return;
+  }
+  float weight = 0.25f;
+  int slot = 1;
+  if (path_flag & PATH_RAY_DIFFUSE_ANCESTOR) {
+    weight = 1.0f / 16.0f;
+  }
+  else if ((path_visibility & PATH_RAY_VISIBILITY_CAMERA) || (path_flag & PATH_RAY_SINGULAR)) {
+    weight = 1.0f;
+    slot = 0;
+  }
+  atomic_add_and_fetch_float(&counts[slot], weight);
+}
+
 ccl_device void integrator_intersect_closest(KernelGlobals kg,
                                              IntegratorState state,
                                              ccl_global float *ccl_restrict render_buffer)
@@ -383,7 +460,10 @@ ccl_device void integrator_intersect_closest(KernelGlobals kg,
   ray.self.prim = last_isect_prim;
   ray.self.light_object = OBJECT_NONE;
   ray.self.light_prim = PRIM_NONE;
+  const long long falcon_t0 = falcon_view_clock();
   bool hit = scene_intersect(kg, &ray, visibility, &isect);
+  /* Falcon cycles-cluster: time of the hit search for the falcon_bvh pass. */
+  falcon_view_write_ray(kg, state, falcon_view_clock() - falcon_t0, render_buffer);
 
   /* TODO: remove this and do it in the various intersection functions instead. */
   if (!hit) {
@@ -393,6 +473,15 @@ ccl_device void integrator_intersect_closest(KernelGlobals kg,
   /* Setup mnee flag to signal last intersection with a caster */
   const PathRayVisibility path_visibility = INTEGRATOR_STATE(state, path, visibility);
   const uint32_t path_flag = INTEGRATOR_STATE(state, path, flag);
+
+  /* Falcon cycles-cluster: before a light hit may replace the surface hit. */
+  falcon_cluster_heat_record(kg,
+                             state,
+                             &isect,
+                             path_flag,
+                             path_visibility,
+                             INTEGRATOR_STATE(state, path, sample),
+                             INTEGRATOR_STATE(state, path, bounce));
 
 #ifdef __MNEE__
   /* Path culling logic for MNEE (removes fireflies at the cost of bias) */

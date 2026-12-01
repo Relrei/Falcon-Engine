@@ -89,6 +89,19 @@ KERNEL_STRUCT_MEMBER(path,
 /* Shader sorting. */
 /* TODO: compress as uint16? or leave out entirely and recompute key in sorting code? */
 KERNEL_STRUCT_MEMBER(path, uint32_t, shader_sort_key, KERNEL_FEATURE_PATH_TRACING)
+/* Falcon cycles-cluster: for paths from the lights while counting hits, the triangle of the last
+ * hit and the first and last mirror/glass/glossy surface on the way (falcon_cluster_heat_record).
+ * PRIM_NONE when none. Not read on other paths. */
+KERNEL_STRUCT_MEMBER(path, int, falcon_last_prim, KERNEL_FEATURE_PATH_TRACING)
+KERNEL_STRUCT_MEMBER(path, int, falcon_caster0, KERNEL_FEATURE_PATH_TRACING)
+KERNEL_STRUCT_MEMBER(path, int, falcon_caster1, KERNEL_FEATURE_PATH_TRACING)
+/* Falcon cycles-cluster: surface cache cell of the last mostly diffuse vertex (-1 none) and the
+ * throughput on arrival there (film/falcon_surface_cache.h). */
+KERNEL_STRUCT_MEMBER(path, int, falcon_sc_slot, KERNEL_FEATURE_FALCON_SURFACE_CACHE)
+KERNEL_STRUCT_MEMBER(path,
+                     PackedSpectrum,
+                     falcon_sc_throughput,
+                     KERNEL_FEATURE_FALCON_SURFACE_CACHE)
 KERNEL_STRUCT_END(path)
 
 /************************************** Ray ***********************************/

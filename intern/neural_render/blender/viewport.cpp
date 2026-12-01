@@ -7,6 +7,7 @@
 
 #include "scene/pass.h"
 
+#include "DNA_layer_types.h"
 #include "DNA_screen_types.h"
 #include "DNA_view3d_types.h"
 
@@ -73,6 +74,17 @@ BlenderViewportParameters::BlenderViewportParameters(blender::bScreen *b_screen,
     }
   }
 
+  /* Falcon cycles-cluster (2026-11-13): Cycles shows no view layer AOV in the viewport, and the
+   * viewport has no AOV passes at all (sync_render_passes is only for final renders). Take the
+   * AOV picked in the generic Render Pass (the one EEVEE uses), so the FALCON_VIEW passes can be
+   * looked at live, and in several viewports at once. */
+  if (display_pass == PASS_COMBINED && shading.render_pass == blender::EEVEE_RENDER_PASS_AOV &&
+      shading.aov_name[0] != '\0')
+  {
+    display_pass = PASS_AOV_COLOR;
+    display_aov_name = shading.aov_name;
+  }
+
   if (use_developer_ui) {
     show_active_pixels = get_boolean(cycles_shading_ptr, "show_active_pixels");
   }
@@ -89,7 +101,8 @@ bool BlenderViewportParameters::shader_modified(const BlenderViewportParameters 
 
 bool BlenderViewportParameters::film_modified(const BlenderViewportParameters &other) const
 {
-  return display_pass != other.display_pass || show_active_pixels != other.show_active_pixels;
+  return display_pass != other.display_pass || show_active_pixels != other.show_active_pixels ||
+         display_aov_name != other.display_aov_name;
 }
 
 bool BlenderViewportParameters::modified(const BlenderViewportParameters &other) const

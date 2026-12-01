@@ -114,6 +114,22 @@ KERNEL_DATA_ARRAY(float, volume_step_size)
 KERNEL_DATA_ARRAY(KernelImageTexture, image_textures)
 KERNEL_DATA_ARRAY_WRITABLE(KernelTileDescriptor, image_texture_tile_descriptors)
 KERNEL_DATA_ARRAY_WRITABLE(uint8_t, image_texture_tile_access_state)
+
+/* Falcon cycles-cluster: weighted ray hits per triangle, for choosing the cluster cut by where
+ * rays go (FALCON_CLUSTER_LOD_HEAT_OUT). Empty when off. */
+KERNEL_DATA_ARRAY_WRITABLE(float, falcon_cluster_heat)
+/* Falcon cycles-cluster: FALCON_VIEW_STRIDE numbers per triangle for the FALCON_VIEW passes. */
+KERNEL_DATA_ARRAY(float, falcon_view)
+/* Falcon cycles-cluster: [0] the number of caustic landings, then three triangles each: where a
+ * light path landed after mirrors, glass or glossy bounces, and the first and last surface it
+ * bounced off on the way (FALCON_CLUSTER_LOD_HEAT_LIGHT). Empty when off. */
+KERNEL_DATA_ARRAY_WRITABLE(uint, falcon_cluster_caustic)
+/* Falcon cycles-cluster: surface cache (FALCON_SURFACE_CACHE, film/falcon_surface_cache.h): the
+ * check key of each cell (0 empty), the radiance sum (rgb) and sample count of each cell, and one
+ * bit per triangle cut at its coarsest level. Empty when off. */
+KERNEL_DATA_ARRAY_WRITABLE(uint, falcon_sc_key)
+KERNEL_DATA_ARRAY_WRITABLE(float4, falcon_sc_data)
+KERNEL_DATA_ARRAY(uint, falcon_sc_coarse)
 KERNEL_DATA_ARRAY(KernelImageUDIM, image_texture_udims)
 KERNEL_DATA_ARRAY(KernelImageInfo, image_info)
 

@@ -28,9 +28,22 @@ class BlenderOutputDriver : public OutputDriver {
     discard_writes_ = discard;
   }
 
+  /* Falcon Cycles-expansion: a bake that also writes the passes named here (the light
+   * group Combined passes) to <dir>/<name>.f32: two int32 (full width, height), then RGB floats in
+   * the order of the bake's pixels. Empty dir: off. */
+  void set_bake_dump(const string &dir, const vector<string> &names)
+  {
+    bake_dump_dir_ = dir;
+    bake_dump_names_ = names;
+  }
+
  protected:
+  void write_bake_dump(const Tile &tile);
+
   blender::RenderEngine &b_engine_;
   bool discard_writes_ = false;
+  string bake_dump_dir_;
+  vector<string> bake_dump_names_;
 };
 
 CCL_NAMESPACE_END

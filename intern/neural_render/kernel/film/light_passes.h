@@ -4,6 +4,7 @@
 
 #pragma once
 
+#include "kernel/film/falcon_surface_cache.h" /* Falcon cycles-cluster. */
 #include "kernel/film/write.h"
 
 #include "kernel/integrator/shadow_catcher.h"
@@ -521,6 +522,7 @@ ccl_device_inline void film_write_direct_light(KernelGlobals kg,
   }
 
   ccl_global float *buffer = film_pass_pixel_render_buffer_shadow(kg, state, render_buffer);
+  falcon_sc_record_shadow(kg, state, contribution);
 
   const PathRayVisibility path_visibility = INTEGRATOR_STATE(state, shadow_path, visibility);
   const uint32_t path_flag = INTEGRATOR_STATE(state, shadow_path, flag);
@@ -673,6 +675,7 @@ ccl_device_inline void film_write_background(KernelGlobals kg,
 {
   Spectrum contribution = INTEGRATOR_STATE(state, path, throughput) * L;
   film_clamp_light(kg, &contribution, INTEGRATOR_STATE(state, path, bounce) - 1);
+  falcon_sc_record_path(kg, state, contribution);
 
   ccl_global float *buffer = film_pass_pixel_render_buffer(kg, state, render_buffer);
   const PathRayVisibility path_visibility = INTEGRATOR_STATE(state, path, visibility);
@@ -703,6 +706,7 @@ ccl_device_inline void film_write_volume_emission(KernelGlobals kg,
 {
   Spectrum contribution = L;
   film_clamp_light(kg, &contribution, INTEGRATOR_STATE(state, path, bounce) - 1);
+  falcon_sc_record_path(kg, state, contribution);
 
   ccl_global float *buffer = film_pass_pixel_render_buffer(kg, state, render_buffer);
   const PathRayVisibility path_visibility = INTEGRATOR_STATE(state, path, visibility);
@@ -723,6 +727,7 @@ ccl_device_inline void film_write_surface_emission(KernelGlobals kg,
 {
   Spectrum contribution = INTEGRATOR_STATE(state, path, throughput) * L * mis_weight;
   film_clamp_light(kg, &contribution, INTEGRATOR_STATE(state, path, bounce) - 1);
+  falcon_sc_record_path(kg, state, contribution);
 
   ccl_global float *buffer = film_pass_pixel_render_buffer(kg, state, render_buffer);
   const PathRayVisibility path_visibility = INTEGRATOR_STATE(state, path, visibility);

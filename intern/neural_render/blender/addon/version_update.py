@@ -106,7 +106,7 @@ def _move_legacy_neural_render_settings():
 
 
 def _replace_automatic_viewport_denoiser():
-    """Falcon Cycles-expansion: the "Automatic" viewport denoiser (stored as 0) was removed.
+    """Falcon Cycles-expansion: the "Automatic" viewport denoiser (stored as 0) was removed (本人 11-13).
 
     Files from official Cycles or older Falcon that used it get OpenImageDenoise, which is what official
     Cycles' Automatic picked on most computers, and what the C++ side reads 0 as.

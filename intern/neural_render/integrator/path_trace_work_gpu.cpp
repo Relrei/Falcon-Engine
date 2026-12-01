@@ -7,22 +7,40 @@
 #include "util/time.h"
 
 #include <algorithm>
+#include <cstdlib>
+#include <cstring>
 
 #include "device/device.h"
 
 #include "integrator/pass_accessor_gpu.h"
 #include "integrator/path_trace_display.h"
+#include "integrator/photon_export.h"
 
 #include "scene/scene.h"
 #include "session/buffers.h"
 
 #include "util/log.h"
+#include "util/time.h"
 #include "util/string.h"
 
 #include "kernel/device/gpu/block_sizes.h"
 #include "kernel/types.h"
 
 CCL_NAMESPACE_BEGIN
+
+/* Bake photon GI: the photons a gather takes (radius of the photon pass). */
+#define NR_PHOTON_GI_GATHER_K 128.0f
+
+/* For A/B timing of the Falcon multi-sample batching: FALCON_PATH_BATCH=cycles restores the
+ * original Cycles values (refill below 1/4, tiles of 1/8). Any other value keeps the Falcon ones. */
+static bool falcon_use_cycles_path_batch()
+{
+  static const bool use = [] {
+    const char *env = std::getenv("FALCON_PATH_BATCH");
+    return env != nullptr && std::strcmp(env, "cycles") == 0;
+  }();
+  return use;
+}
 
 /* Falcon Cycles-expansion automatic bidirectional: fewest photons photon mapping is used with. */
 static constexpr int NR_PHOTON_AUTO_MIN_COUNT = 2048;
@@ -160,7 +178,8 @@ void PathTraceWorkGPU::alloc_integrator_soa()
    * available) when the number of active paths falls below this value. */
   /* Falcon multi-sample wavefront saturation: refill camera paths aggressively when active paths
    * drop below half capacity so GPU SMs stay busy during divergent glass/refraction & adaptive tails. */
-  min_num_active_main_paths_ = max_num_paths_ / 2;
+  min_num_active_main_paths_ = falcon_use_cycles_path_batch() ? max_num_paths_ / 4 :
+                                                               max_num_paths_ / 2;
 
   /* Allocate a device only memory buffer before for each struct member, and then
    * write the pointers into a struct that resides in constant memory.
@@ -375,9 +394,14 @@ bool PathTraceWorkGPU::update_queue_counter_and_cache()
   IntegratorQueueCounter *queue_counter = integrator_queue_counter_.data();
   if (queue_counter->cache_miss) {
     LOG_DEBUG << "Image cache miss in GPU kernel, updating to load requested tiles";
+    const double t0 = time_dt();
     device_->image_load_requested_gpu(*queue_);
     queue_counter->cache_miss = 0;
     queue_->copy_to_device(integrator_queue_counter_);
+    /* Falcon cycles-cluster (2026-11-13): count the rounds of cache misses and their time on
+     * the host (the copies are queued, so their GPU time is not all in here). */
+    falcon_miss_rounds_++;
+    falcon_miss_seconds_ += time_dt() - t0;
   }
 
   return true;
@@ -394,7 +418,8 @@ void PathTraceWorkGPU::render_samples(RenderStatistics &statistics,
    * schedules work in halves of available number of paths. */
   /* Falcon multi-sample wavefront batching: allow larger multi-sample tile dispatches (max/4)
    * to launch multiple samples per pixel concurrently with fewer host/queue sync stalls. */
-  work_tile_scheduler_.set_max_num_path_states(max_num_paths_ / 4);
+  work_tile_scheduler_.set_max_num_path_states(falcon_use_cycles_path_batch() ? max_num_paths_ / 8 :
+                                                                               max_num_paths_ / 4);
   work_tile_scheduler_.set_accelerated_rt(
       (device_->get_bvh_layout_mask(device_scene_->data.kernel_features) & BVH_LAYOUT_OPTIX) != 0);
   work_tile_scheduler_.reset(effective_buffer_params_,
@@ -452,6 +477,15 @@ void PathTraceWorkGPU::render_samples(RenderStatistics &statistics,
 
   if (num_iterations) {
     statistics.occupancy = float(num_busy_accum) / num_iterations / max_num_paths_;
+  }
+  /* Logged when the count doubles: the viewport calls this for every few samples. */
+  if (falcon_miss_rounds_ > 0 && falcon_miss_rounds_ >= 2 * falcon_miss_rounds_logged_) {
+    falcon_miss_rounds_logged_ = falcon_miss_rounds_;
+    LOG_INFO << "Falcon: image cache miss rounds " << falcon_miss_rounds_ << ", "
+             << falcon_miss_seconds_ << " s on the host so far (tile descriptors "
+             << device_scene_->image_texture_tile_descriptors.memory_size()
+             << " B, access state " << device_scene_->image_texture_tile_access_state.memory_size()
+             << " B per round)";
   }
   else {
     statistics.occupancy = 0.0f;
@@ -725,8 +759,19 @@ bool PathTraceWorkGPU::render_photons(const int sample_offset, const int progres
     }
     if (progressive_pass > 0) {
       const float base_r = device_scene_->nr_photon_base_radius;
-      const float min_r = max(base_r * 0.15f, 0.003f);
-      radius = max(base_r * powf(0.96f, float(progressive_pass)), min_r);
+      const float min_r = max(base_r * 0.05f, 0.001f);
+      radius = max(base_r * powf(0.92f, float(progressive_pass)), min_r);
+    }
+    /* Bake photon GI: the photons lie on every surface, so the area is the one of the box's
+     * six sides, a gather takes about NR_PHOTON_GI_GATHER_K of them, and the radius shrinks only
+     * to half (each pass sends new photons; the passes average). */
+    if (kintegrator.bidirectional_pad1 & NR_BIDIR_BAKE_GI_FLAG) {
+      const float sides = 2.0f * (extents[0] * extents[1] + extents[1] * extents[2] +
+                                  extents[0] * extents[2]);
+      const float gi_radius = min(sqrtf(NR_PHOTON_GI_GATHER_K * max(sides, 1e-8f) /
+                                        (M_PI_F * float(count))),
+                                  0.02f * sqrtf(diag2));
+      radius = max(gi_radius * max(powf(0.95f, float(progressive_pass)), 0.25f), 1e-4f);
     }
     per_gather = 64.0f * sqr(radius / density_radius);
 
@@ -759,7 +804,7 @@ bool PathTraceWorkGPU::render_photons(const int sample_offset, const int progres
     /* The prefix sum zeroes the counts it reads (kernel/device/gpu/parallel_prefix_sum.h), so the
      * counts are made again for the cursors: summing the zeroed counts left every cursor at 0, and
      * the scatter wrote the photons of all the cells over each other, the gathers then finding
-     * next to nothing (no photon mapping caustics on the GPU). */
+     * next to nothing (11-20 20:46 to 11-21: no photon mapping caustics on the GPU). */
     for (int pass = 0; pass < 2; pass++) {
       if (pass == 1) {
         int cnt = count;
@@ -790,6 +835,7 @@ bool PathTraceWorkGPU::render_photons(const int sample_offset, const int progres
 
   kintegrator.nr_photon_count = count;
   kintegrator.nr_photon_radius = radius;
+  kintegrator.nr_caustic_pad1 = clamp(per_gather, 2.0f, 64.0f);
   /* The light paths sent; when the storage overflowed, the photons kept stand for all of them. */
   const size_t paths = size_t(rounds) * size_t(samples) * size_t(pixels);
   /* (11-15: it had stored / found, the caustics nearly gone with 10000 photons asked for in the
@@ -800,6 +846,18 @@ bool PathTraceWorkGPU::render_photons(const int sample_offset, const int progres
   device_->const_copy_to("data", &device_scene_->data, sizeof(device_scene_->data));
   queue_->synchronize();
   device_scene_->nr_photon_built_version = device_scene_->nr_photon_scene_version;
+
+  {
+    std::string export_path;
+    bool export_append = false;
+    if (count > 0 && falcon_photon_export_enabled(export_path, export_append)) {
+      queue_->copy_from_device(photons);
+      queue_->synchronize();
+      const bool is_bake_gi = (kintegrator.bidirectional_pad1 & NR_BIDIR_BAKE_GI_FLAG) != 0;
+      falcon_photon_export_write(
+          export_path, export_append, photons.data(), count, found, paths, radius, is_bake_gi);
+    }
+  }
 
   LOG_INFO << "Cycles-expansion: photon mapping (pass " << progressive_pass << "), " << count
            << " photons from " << paths << " light paths (" << rounds << " rounds), radius "

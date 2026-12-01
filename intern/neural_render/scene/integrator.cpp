@@ -9,6 +9,7 @@
 #include "scene/camera.h"
 #include "scene/film.h"
 #include "scene/integrator.h"
+#include "scene/falcon_cluster_lod.h"
 #include "scene/light.h"
 #include "scene/object.h"
 #include "scene/scene.h"
@@ -174,6 +175,11 @@ NODE_DEFINE(Integrator)
   SOCKET_BOOLEAN(use_bidirectional_manifold, "Bidirectional Manifold Walks", false);
   SOCKET_INT(bidirectional_max_light_bounces, "Bidirectional Max Light Bounces", 8);
   SOCKET_BOOLEAN(use_bidirectional_photon_cache, "Keep Photon Map", true);
+  SOCKET_BOOLEAN(use_bidirectional_photons_first_hit, "Photons On The First Hit", false);
+  SOCKET_BOOLEAN(use_bidirectional_dispersion_folds, "Dispersion On Folds Only", false);
+  SOCKET_BOOLEAN(use_bake_photon_gi, "Bake Photon GI", false);
+  SOCKET_BOOLEAN(use_bake_spatial_cache, "Bake Spatial Cache", false);
+  SOCKET_FLOAT(bake_spatial_cache_cell, "Bake Spatial Cache Cell", 0.03f);
   SOCKET_BOOLEAN(use_fast_caustics, "Fast Caustics", false);
   SOCKET_FLOAT(fast_caustics_strength, "Fast Caustics Strength", 1.5f);
   SOCKET_FLOAT(fast_caustics_dispersion, "Fast Caustics Dispersion", 0.5f);
@@ -245,7 +251,7 @@ void Integrator::device_update(Device *device, DeviceScene *dscene, Scene *scene
   });
 
   /* Neural Rendering: v5 had a Pixel Filter setting (every sample at its own spot in the pixel,
-   * DLSS told no jitter); removed (not needed): the passes
+   * DLSS told no jitter); removed 11-14 (本人「ピクセルフィルターいる？なくて良い気がする」): the passes
    * lined up but the image drifted darker over the frames of a still camera. */
   if (use_denoise && denoiser_type == DENOISER_DLSS) {
     use_pixel_jitter = true;
@@ -288,14 +294,16 @@ void Integrator::device_update(Device *device, DeviceScene *dscene, Scene *scene
    * transparent shaders in the scene. Otherwise we can disable it
    * to improve performance a bit. */
   bool has_fast_caustics_shader = false;
+  bool has_volume_shader = false;
   kintegrator->transparent_shadows = false;
+  const bool fast_caustics_allowed = fast_caustics_allowed_on(device);
   for (Shader *shader : scene->shaders) {
     if (shader->reference_count() == 0) {
       continue;
     }
     /* keep this in sync with SD_HAS_TRANSPARENT_SHADOW in shader.cpp */
-    const bool fc = shader->get_use_fast_caustics() && shader->has_surface &&
-                    shader->get_use_transparent_shadow();
+    const bool fc = fast_caustics_allowed && shader->get_use_fast_caustics() &&
+                    shader->has_surface && shader->get_use_transparent_shadow();
     if (fc) {
       has_fast_caustics_shader = true;
       kintegrator->transparent_shadows = true;
@@ -305,6 +313,7 @@ void Integrator::device_update(Device *device, DeviceScene *dscene, Scene *scene
     {
       kintegrator->transparent_shadows = true;
     }
+    has_volume_shader |= shader->has_volume;
   }
   kintegrator->use_fast_caustics = has_fast_caustics_shader ? 1 : 0;
   kintegrator->fast_caustics_strength = max(fast_caustics_strength, 0.0f);
@@ -369,21 +378,34 @@ void Integrator::device_update(Device *device, DeviceScene *dscene, Scene *scene
   /* Only the strategies that have kernels: the others render as plain path tracing (PathTrace
    * logs a warning through Bidirectional). */
   const BidirectionalParams bidirectional_params = get_bidirectional_params();
-  uint bidirectional_strategies = bidirectional_params.requested() &
-                                  bidirectional_implemented_strategies();
-  /* Light tracing and photon mapping run in both viewport and final renders on GPU, CPU, or
-   * GPU+CPU multi-device. */
-  const bool bidir_device_supported = device->info.type == DEVICE_CUDA ||
-                                      device->info.type == DEVICE_OPTIX ||
-                                      device->info.type == DEVICE_HIP ||
-                                      device->info.type == DEVICE_CPU ||
-                                      device->info.type == DEVICE_MULTI;
-  if ((bidirectional_strategies & BIDIR_STRATEGY_PHOTON_MAPPING) &&
-      (!bidir_device_supported || bidirectional_photons <= 0))
-  {
-    bidirectional_strategies &= ~BIDIR_STRATEGY_PHOTON_MAPPING;
+  uint bidirectional_strategies = active_bidirectional_strategies(device);
+  /* Caustics Override with photon mapping: only hand the first hit exclusively to photons when
+   * photon-only artistic overrides (line boost, sharpness, glow, dispersion) are actually active.
+   * When Override is enabled with those at 0 (e.g. Strength-only or default), keep Light Tracing
+   * active so directly-seen caustics stay sharp and unbiased. */
+  const bool has_photon_only_override = (bidirectional_line_boost > 0.0f) ||
+                                        (bidirectional_sharpness > 0.0f) ||
+                                        (bidirectional_glow > 0.0f) ||
+                                        (bidirectional_dispersion > 0.0f);
+  const bool photons_first_hit = ((use_bidirectional_photons_first_hit &&
+                                   has_photon_only_override) ||
+                                  scene->bake_manager->get_baking()) &&
+                                 (bidirectional_strategies & BIDIR_STRATEGY_PHOTON_MAPPING) &&
+                                 (bidirectional_strategies & BIDIR_STRATEGY_LIGHT_TRACING);
+  if (photons_first_hit && !has_volume_shader) {
+    bidirectional_strategies &= ~BIDIR_STRATEGY_LIGHT_TRACING;
   }
-  if ((bidirectional_strategies & BIDIR_STRATEGY_LIGHT_TRACING) && !bidir_device_supported) {
+  /* Bake photon GI (NR_BIDIR_BAKE_GI_FLAG): path-tracing SPPM extension while baking.
+   * Works independently of use_bidirectional; light tracing (camera-side) stays off. */
+  const bool device_supports_pm = device->info.type == DEVICE_CUDA ||
+                                  device->info.type == DEVICE_OPTIX ||
+                                  device->info.type == DEVICE_HIP ||
+                                  device->info.type == DEVICE_CPU ||
+                                  device->info.type == DEVICE_MULTI;
+  const bool bake_photon_gi = use_bake_photon_gi && scene->bake_manager->get_baking() &&
+                              device_supports_pm && bidirectional_photons > 0;
+  if (bake_photon_gi) {
+    bidirectional_strategies |= BIDIR_STRATEGY_PHOTON_MAPPING;
     bidirectional_strategies &= ~BIDIR_STRATEGY_LIGHT_TRACING;
   }
   kintegrator->bidirectional_strategies = int(bidirectional_strategies);
@@ -460,7 +482,12 @@ void Integrator::device_update(Device *device, DeviceScene *dscene, Scene *scene
                                          0) |
                                     (use_bidirectional_auto ? NR_BIDIR_AUTO_FLAG : 0) |
                                     (use_bidirectional_photon_cache ? NR_BIDIR_PHOTON_CACHE_FLAG :
-                                                                      0);
+                                                                      0) |
+                                    (photons_first_hit ? NR_BIDIR_PHOTONS_FIRST_HIT_FLAG : 0) |
+                                    (use_bidirectional_dispersion_folds ?
+                                         NR_BIDIR_DISPERSION_FOLDS_FLAG :
+                                         0) |
+                                    (bake_photon_gi ? NR_BIDIR_BAKE_GI_FLAG : 0);
   kintegrator->bidirectional_pad2 = (bidirectional_strategies & BIDIR_STRATEGY_LIGHT_TRACING) ?
                                        int(min(kintegrator->num_lights, NR_LIGHT_GUIDE_MAX_LIGHTS) *
                                            NR_LIGHT_GUIDE_CELLS) +
@@ -588,7 +615,7 @@ void Integrator::device_update(Device *device, DeviceScene *dscene, Scene *scene
 /* Falcon: the DLSS viewport moves the pixel jitter every frame. Upstream does that with a full
  * device_update(), which here also frees and clears the photon map, so with DLSS every frame
  * started the photon passes over from the heavy first one and copied 48 MB to the device twice
- * (about 150 ms a frame in a small scene, frames up to about 1200 ms).
+ * (11-21: about 150 ms a frame in a small scene, 本人「処理速度が 1200ms 近くまで遅くなってる」).
  * When nothing else changed, only the jitter and the seed are moved on, as device_update() does. */
 void Integrator::device_update_pixel_jitter(DeviceScene *dscene)
 {
@@ -651,6 +678,14 @@ void Integrator::tag_update(Scene *scene, const uint32_t flag)
     scene->volume_manager->tag_update_algorithm();
     scene->geometry_manager->tag_update(scene, GeometryManager::VOLUME_MODIFIED);
   }
+
+  /* Falcon Cycles-expansion: the Fast Caustics shaders follow Bidirectional
+   * (fast_caustics_allowed_on()), and their flags are set by the shader manager. */
+  if (use_bidirectional_is_modified() || use_bidirectional_light_tracing_is_modified() ||
+      use_bidirectional_photon_mapping_is_modified() || bidirectional_photons_is_modified())
+  {
+    scene->shader_manager->tag_update(scene, ShaderManager::UPDATE_ALL);
+  }
 }
 
 uint64_t Integrator::get_kernel_features() const
@@ -668,9 +703,14 @@ uint64_t Integrator::get_kernel_features() const
   /* Falcon Cycles-expansion: as device_update() decides the light paths, before the device
    * leaves out what it cannot run (asking for a little more only loads the larger module). */
   if ((get_bidirectional_params().requested() & bidirectional_implemented_strategies()) ||
-      get_adaptive_sampling().nr_glass_sample != 0)
+      get_adaptive_sampling().nr_glass_sample != 0 || use_bake_photon_gi)
   {
     kernel_features |= KERNEL_FEATURE_NR_BIDIR;
+  }
+
+  /* Falcon cycles-cluster: surface cache state (FALCON_SURFACE_CACHE). */
+  if (FalconClusterLod::surface_cache_mode() > 0 || use_bake_spatial_cache) {
+    kernel_features |= KERNEL_FEATURE_FALCON_SURFACE_CACHE;
   }
 
   return kernel_features;
@@ -702,8 +742,8 @@ AdaptiveSampling Integrator::get_adaptive_sampling() const
   }
 
   /* Disable sample count pass with upscaling. */
-  /* NR (a trial in place of the extra glass samples): with NR_DLSS_ADAPTIVE=1, adaptive sampling stays on
-   * with a non-upscaling DLSS (samples go to the noisy glass pixels). By default it is off, as official. */
+  /* NR(2026-11-12・本人(レイ)「順番に進めて」の 2 = ガラスの画素に足す標本の代わりの試し): NR_DLSS_ADAPTIVE=1 の時は、
+   * 拡大しない DLSS でも適応サンプリングを残す(ノイズの多いガラスの画素へ標本が寄る)。既定は公式のまま切る。 */
   static const bool nr_dlss_adaptive = std::getenv("NR_DLSS_ADAPTIVE") &&
                                        std::atoi(std::getenv("NR_DLSS_ADAPTIVE")) != 0;
   if (use_denoise && (denoiser_upscale_factor != 1.0f ||
@@ -804,6 +844,33 @@ GuidingParams Integrator::get_guiding_params(const Device *device) const
   // In Blender/Cycles the user set roughness is squared to behave more linear.
   guiding_params.roughness_threshold = guiding_roughness_threshold * guiding_roughness_threshold;
   return guiding_params;
+}
+
+bool Integrator::fast_caustics_allowed_on(const Device *device) const
+{
+  return (active_bidirectional_strategies(device) &
+          (BIDIR_STRATEGY_LIGHT_TRACING | BIDIR_STRATEGY_PHOTON_MAPPING)) == 0;
+}
+
+uint Integrator::active_bidirectional_strategies(const Device *device) const
+{
+  uint strategies = get_bidirectional_params().requested() & bidirectional_implemented_strategies();
+  /* Light tracing and photon mapping run in both viewport and final renders on GPU, CPU, or
+   * GPU+CPU multi-device. */
+  const bool device_supported = device->info.type == DEVICE_CUDA ||
+                                device->info.type == DEVICE_OPTIX ||
+                                device->info.type == DEVICE_HIP ||
+                                device->info.type == DEVICE_CPU ||
+                                device->info.type == DEVICE_MULTI;
+  if ((strategies & BIDIR_STRATEGY_PHOTON_MAPPING) &&
+      (!device_supported || bidirectional_photons <= 0))
+  {
+    strategies &= ~BIDIR_STRATEGY_PHOTON_MAPPING;
+  }
+  if ((strategies & BIDIR_STRATEGY_LIGHT_TRACING) && !device_supported) {
+    strategies &= ~BIDIR_STRATEGY_LIGHT_TRACING;
+  }
+  return strategies;
 }
 
 BidirectionalParams Integrator::get_bidirectional_params() const

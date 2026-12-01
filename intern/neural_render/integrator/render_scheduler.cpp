@@ -12,12 +12,27 @@
 #include "util/log.h"
 #include "util/time.h"
 
+#include <cstdlib>
+
 extern "C" {
 void falcon_request_finish_with_denoise(bool enable);
 bool falcon_is_finish_with_denoise_requested();
 }
 
 CCL_NAMESPACE_BEGIN
+
+/* Falcon: FALCON_SAMPLES_PER_UPDATE=<n> caps the samples of one path tracing work of a final render,
+ * so the "Sample N/M" counter and the image move in steps of at most n (the default schedules up to
+ * hundreds of samples at once in a command-line render). A trial to compare against the default,
+ * unset or 0 keeps the default. Read once per process. */
+static int falcon_samples_per_update_cap()
+{
+  static const int cap = [] {
+    const char *env = std::getenv("FALCON_SAMPLES_PER_UPDATE");
+    return env ? std::max(0, std::atoi(env)) : 0;
+  }();
+  return cap;
+}
 
 /* --------------------------------------------------------------------
  * Render scheduler.
@@ -31,6 +46,10 @@ RenderScheduler::RenderScheduler(TileManager &tile_manager, const SessionParams 
       default_start_resolution_divider_(params.use_resolution_divider ? pixel_size_ * 8 : 0)
 {
   use_progressive_noise_floor_ = !background_;
+  if (background_ && !headless_) {
+    display_update_ = params.display_update;
+    display_update_samples_ = max(1, params.display_update_samples);
+  }
 }
 
 void RenderScheduler::set_need_schedule_cryptomatte(bool need_schedule_cryptomatte)
@@ -235,7 +254,7 @@ bool RenderScheduler::render_work_reschedule_on_converge(RenderWork &render_work
    * be the last one, so it still says the tile was not denoised and the post-process work denoised
    * it again. Harmless for OpenImageDenoise and OptiX, but DLSS took the frame into its history
    * twice (every frame where all pixels stop early: the glass samples with no glass in view, or
-   * adaptive sampling; otherwise the history was not accumulated). */
+   * adaptive sampling; 11-14 本人「蓄積が認識してない」). */
   state_.last_work_tile_was_denoised = render_work.tile.denoise;
 
   render_work.display.update = work_need_update_display(denoiser_delayed);
@@ -853,9 +872,9 @@ double RenderScheduler::guess_display_update_interval_in_seconds_for_num_samples
     return 0.2;
   }
 
-  if (headless_) {
+  if (headless_ || display_update_ == 1) {
     /* In headless mode do rare updates, so that the device occupancy is high, but there are still
-     * progress messages printed to the logs. */
+     * progress messages printed to the logs. Falcon: the same when the progress is not shown. */
     return 30.0;
   }
 
@@ -988,9 +1007,10 @@ int RenderScheduler::get_num_samples_to_path_trace() const
      * Additionally, when the time limit is enabled, do not render more samples than it is needed
      * to reach the time limit. */
     double path_tracing_time_limit = 0;
-    if (headless_) {
+    if (headless_ || display_update_ == 1) {
       /* In the headless (command-line) render "over-scheduling" is not as bad, as it ensures the
-       * best possible render time. */
+       * best possible render time. Falcon: the same when the progress is not shown (Esc still
+       * stops within the work, PathTraceWorkGPU::render_samples() checks it each sample). */
     }
     else if (background_) {
       /* For the first few seconds prefer quicker updates, giving it a better chance for artists
@@ -1039,6 +1059,13 @@ int RenderScheduler::get_num_samples_to_path_trace() const
 
   if (limit_samples_per_update_ && !is_denoiser_interactive()) {
     num_samples_to_render = min(limit_samples_per_update_, num_samples_to_render);
+  }
+
+  if (falcon_samples_per_update_cap() && !is_denoiser_interactive()) {
+    num_samples_to_render = min(falcon_samples_per_update_cap(), num_samples_to_render);
+  }
+  if (display_update_ == 2) {
+    num_samples_to_render = min(display_update_samples_, num_samples_to_render);
   }
 
   /* If adaptive sampling is not use, render as many samples per update as possible, keeping
@@ -1179,9 +1206,18 @@ bool RenderScheduler::work_need_update_display(const bool denoiser_delayed)
     return false;
   }
 
+  /* Falcon: the progress of a final render is not shown (the image is written at the end), or is
+   * shown after every work of display_update_samples_ samples, adaptive sampling or not. */
+  if (display_update_ == 1) {
+    return false;
+  }
+  if (display_update_ == 2) {
+    return true;
+  }
+
   /* A complete Neural viewport frame is shown, as it is denoised (work_need_denoise()). The
    * interval below, kept for adaptive sampling (on for the glass samples), would leave some of the
-   * frames unseen (v4: one frame every 0.3 s). */
+   * frames unseen (v4: 本人 10-29「0.3s に 1 枚」). */
   if (is_denoiser_interactive() && neural_ && neural_frame_samples_ > 0) {
     return true;
   }

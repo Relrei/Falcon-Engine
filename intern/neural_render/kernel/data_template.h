@@ -261,7 +261,8 @@ KERNEL_STRUCT_MEMBER(integrator, float, nr_photon_radius)
 KERNEL_STRUCT_MEMBER(integrator, float, nr_photon_inv_paths)
 KERNEL_STRUCT_MEMBER(integrator, float, nr_photon_strength)
 KERNEL_STRUCT_MEMBER(integrator, float, nr_caustic_spread)
-/* Caustics Override, photon mapping only, for the look rather than physics (photon_map.h): the fold lines brightened, narrowed, a soft glow
+/* Caustics Override, photon mapping only (11-21 本人「折り返しの見た目がはっきりするなどの見た目重視」
+ * 「オーバーライトはフォトンマップ限定」・photon_map.h): the fold lines brightened, narrowed, a soft glow
  * around them, the photons split into red, green and blue. 0 = off. */
 KERNEL_STRUCT_MEMBER(integrator, float, nr_caustic_line_boost)
 KERNEL_STRUCT_MEMBER(integrator, float, nr_caustic_sharpness)
@@ -292,6 +293,42 @@ KERNEL_STRUCT_MEMBER(integrator, float, sms_cone_angle)
 KERNEL_STRUCT_MEMBER(integrator, float, sms_direct_ratio)
 KERNEL_STRUCT_MEMBER(integrator, int, mnee_max_iterations)
 KERNEL_STRUCT_MEMBER(integrator, float, mnee_solver_threshold)
+/* Falcon cycles-cluster: count ray hits per triangle (FALCON_CLUSTER_LOD_HEAT_OUT). In Cycles-expansion pad1 is taken
+ * already, so falcon_cluster_pad1 below keeps pixel_jitter aligned.
+ * 1: count; 2: count, and odd samples start from the lights (FALCON_CLUSTER_LOD_HEAT_LIGHT). */
+KERNEL_STRUCT_MEMBER(integrator, int, falcon_cluster_heat)
+/* Falcon cycles-cluster: bounding sphere of the scene, where sun and sky rays start. */
+KERNEL_STRUCT_MEMBER(integrator, float, falcon_heat_cx)
+KERNEL_STRUCT_MEMBER(integrator, float, falcon_heat_cy)
+KERNEL_STRUCT_MEMBER(integrator, float, falcon_heat_cz)
+KERNEL_STRUCT_MEMBER(integrator, float, falcon_heat_r)
+KERNEL_STRUCT_MEMBER(integrator, int, falcon_cluster_pad1)
+/* Falcon cycles-cluster: FALCON_VIEW passes, offsets among the color AOVs (-1 when absent). */
+KERNEL_STRUCT_MEMBER(integrator, int, falcon_view)
+KERNEL_STRUCT_MEMBER(integrator, int, falcon_view_cluster)
+KERNEL_STRUCT_MEMBER(integrator, int, falcon_view_level)
+KERNEL_STRUCT_MEMBER(integrator, int, falcon_view_heat)
+KERNEL_STRUCT_MEMBER(integrator, int, falcon_view_bvh)
+KERNEL_STRUCT_MEMBER(integrator, float, falcon_view_bvh_scale)
+/* Falcon cycles-cluster: room for (landing, first caster, last caster) triangles of caustic
+ * light paths in falcon_cluster_caustic (0: not recorded). Was falcon_view_pad1. */
+KERNEL_STRUCT_MEMBER(integrator, int, falcon_caustic_cap)
+KERNEL_STRUCT_MEMBER(integrator, int, falcon_view_pad2)
+/* Falcon cycles-cluster: surface cache (film/falcon_surface_cache.h). 0 off, 1 lookups on
+ * triangles cut at their coarsest level, 2 lookups on all mostly diffuse surfaces. Twelve 4-byte
+ * members, keeping the struct size a multiple of 16. */
+KERNEL_STRUCT_MEMBER(integrator, int, falcon_sc)
+KERNEL_STRUCT_MEMBER(integrator, int, falcon_sc_mask)
+KERNEL_STRUCT_MEMBER(integrator, int, falcon_sc_bounce)
+KERNEL_STRUCT_MEMBER(integrator, int, falcon_sc_coarse_words)
+KERNEL_STRUCT_MEMBER(integrator, float, falcon_sc_min)
+KERNEL_STRUCT_MEMBER(integrator, float, falcon_sc_cell)
+KERNEL_STRUCT_MEMBER(integrator, float, falcon_sc_clamp)
+KERNEL_STRUCT_MEMBER(integrator, float, falcon_sc_cam_x)
+KERNEL_STRUCT_MEMBER(integrator, float, falcon_sc_cam_y)
+KERNEL_STRUCT_MEMBER(integrator, float, falcon_sc_cam_z)
+KERNEL_STRUCT_MEMBER(integrator, int, falcon_sc_pad0)
+KERNEL_STRUCT_MEMBER(integrator, int, falcon_sc_pad1)
 
 KERNEL_STRUCT_MEMBER(integrator, float2, pixel_jitter)
 KERNEL_STRUCT_END(KernelIntegrator)

@@ -11,6 +11,8 @@
 
 #include "kernel/integrator/state.h"
 
+#include "kernel/film/falcon_surface_cache.h"
+
 #ifdef __KERNEL_GPU__
 #  include "util/atomic.h"
 #endif
@@ -52,7 +54,7 @@ ccl_device_forceinline bool integrator_shadow_path_is_terminated(ConstIntegrator
  * techniques (light tracing and photon mapping: the light paths, the caustic chains of the camera
  * paths, the photon gathers) and the Neural Rendering glass samples are only in
  * DEVICE_KERNEL_INTEGRATOR_SHADE_SURFACE_BIDIR, so that with them off the camera paths run the
- * shade_surface of the official Cycles (with the code in it, shade_surface was 20% slower
+ * shade_surface of the official Cycles (11-18: with the code in it, shade_surface was 20% slower
  * with bidirectional off, BMW27 3.83 -> 4.59 s). The raytrace kernel keeps them as well. */
 ccl_device_forceinline DeviceKernel integrator_shade_surface_kernel(KernelGlobals kg,
                                                                     ConstIntegratorState state)
@@ -108,6 +110,7 @@ ccl_device_forceinline void integrator_path_terminate(KernelGlobals kg,
                                                       const DeviceKernel current_kernel)
 {
   write_optical_depth(kg, state, render_buffer);
+  falcon_sc_path_end(kg, state);
 
   atomic_fetch_and_sub_uint32(&kernel_integrator_state.queue_counter->num_queued[current_kernel],
                               1);
@@ -142,6 +145,13 @@ ccl_device_forceinline IntegratorShadowState integrator_shadow_path_init(
       &kernel_integrator_state.next_shadow_path_index[0], 1);
   atomic_fetch_and_add_uint32(&kernel_integrator_state.queue_counter->num_queued[next_kernel], 1);
   INTEGRATOR_STATE_WRITE(shadow_state, shadow_path, queued_kernel) = next_kernel;
+  /* Falcon cycles-cluster: the surface cache vertex of the main path. */
+  if (kernel_data.integrator.falcon_sc) {
+    INTEGRATOR_STATE_WRITE(shadow_state, shadow_path, falcon_sc_slot) = INTEGRATOR_STATE(
+        state, path, falcon_sc_slot);
+    INTEGRATOR_STATE_WRITE(shadow_state, shadow_path, falcon_sc_throughput) = INTEGRATOR_STATE(
+        state, path, falcon_sc_throughput);
+  }
 #  if defined(__PATH_GUIDING__)
   if ((kernel_data.kernel_features & KERNEL_FEATURE_PATH_GUIDING)) {
     INTEGRATOR_STATE_WRITE(shadow_state, shadow_path, path_segment) = nullptr;
@@ -247,6 +257,7 @@ ccl_device_forceinline void integrator_path_terminate(KernelGlobals kg,
                                                       const DeviceKernel current_kernel)
 {
   write_optical_depth(kg, state, render_buffer);
+  falcon_sc_path_end(kg, state);
 
   INTEGRATOR_STATE_WRITE(state, path, queued_kernel) = 0;
   (void)current_kernel;
@@ -283,6 +294,13 @@ integrator_shadow_path_init(ccl_attr_maybe_unused KernelGlobals kg,
 {
   IntegratorShadowState shadow_state = (is_ao) ? &state->ao : &state->shadow;
   INTEGRATOR_STATE_WRITE(shadow_state, shadow_path, queued_kernel) = next_kernel;
+  /* Falcon cycles-cluster: the surface cache vertex of the main path. */
+  if (kernel_data.integrator.falcon_sc) {
+    INTEGRATOR_STATE_WRITE(shadow_state, shadow_path, falcon_sc_slot) = INTEGRATOR_STATE(
+        state, path, falcon_sc_slot);
+    INTEGRATOR_STATE_WRITE(shadow_state, shadow_path, falcon_sc_throughput) = INTEGRATOR_STATE(
+        state, path, falcon_sc_throughput);
+  }
 #  if defined(__PATH_GUIDING__)
   if ((kernel_data.kernel_features & KERNEL_FEATURE_PATH_GUIDING)) {
     INTEGRATOR_STATE_WRITE(shadow_state, shadow_path, path_segment) = nullptr;

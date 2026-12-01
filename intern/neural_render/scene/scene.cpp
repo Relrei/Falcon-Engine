@@ -13,6 +13,7 @@
 #include "scene/camera.h"
 #include "scene/curves.h"
 #include "scene/devicescene.h"
+#include "scene/falcon_cluster_lod.h"
 #include "scene/film.h"
 #include "scene/hair.h"
 #include "scene/integrator.h"
@@ -89,6 +90,12 @@ Scene::~Scene()
 
 void Scene::free_memory(bool final)
 {
+  /* Falcon cycles-cluster: write the ray hits of this render per cluster, while the meshes and
+   * the device data are still there (FALCON_CLUSTER_LOD_HEAT_OUT). */
+  if (device && dscene.falcon_cluster_heat.size() != 0) {
+    FalconClusterLod::save_heat(this);
+  }
+
   bvh.reset();
 
   /* The order of deletion is important to make sure data is freed based on
@@ -622,8 +629,15 @@ void Scene::update_kernel_features()
   }
 
   dscene.data.integrator.use_caustics = false;
+  /* Falcon Cycles-expansion: MNEE / SMS are the caustics method when Bidirectional is off (the
+   * Method setting). With light tracing or photon mapping running they take the caustics
+   * (caustics_taken()), and MNEE / SMS on top counted the same caustics twice (2026-11-23: a glass
+   * ball over a floor, the caustic core 5.02 with light tracing, 6.81 with the caster flags too). */
+  const bool bidir_takes_caustics = (integrator->active_bidirectional_strategies(device) &
+                                     (BIDIR_STRATEGY_LIGHT_TRACING |
+                                      BIDIR_STRATEGY_PHOTON_MAPPING)) != 0;
   if (device->info.has_mnee() && has_caustics_caster && has_caustics_receiver &&
-      has_caustics_light)
+      has_caustics_light && !bidir_takes_caustics)
   {
     dscene.data.integrator.use_caustics = true;
     kernel_features |= KERNEL_FEATURE_MNEE;

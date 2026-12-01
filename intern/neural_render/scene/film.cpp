@@ -7,6 +7,7 @@
 #include "scene/background.h"
 #include "scene/bake.h"
 #include "scene/camera.h"
+#include "scene/falcon_cluster_lod.h"
 #include "scene/integrator.h"
 #include "scene/mesh.h"
 #include "scene/object.h"
@@ -117,6 +118,7 @@ NODE_DEFINE(Film)
 
   const NodeEnum *pass_type_enum = Pass::get_type_enum();
   SOCKET_ENUM(display_pass, "Display Pass", *pass_type_enum, PASS_COMBINED);
+  SOCKET_STRING(display_aov_name, "Display AOV Name", ustring());
 
   SOCKET_BOOLEAN(show_active_pixels, "Show Active Pixels", false);
 
@@ -519,6 +521,12 @@ void Film::device_update(Device *device, DeviceScene *dscene, Scene *scene)
     kfilm->denoising_pass_options_flag |= DENOISING_PASS_DLSS_REFRACTION_MOTION;
   }
 
+  /* Falcon cycles-cluster: the passes may have changed without the geometry (a viewport picking
+   * another AOV), so find the FALCON_VIEW passes again. */
+  if (dscene->data.integrator.falcon_view) {
+    FalconClusterLod::view_offsets(scene);
+  }
+
   clear_modified();
 }
 
@@ -592,7 +600,13 @@ void Film::update_passes(Scene *scene)
 
   /* Display pass for viewport. */
   const PassType display_pass = get_display_pass();
-  add_auto_pass(scene, display_pass);
+  if (display_pass == PASS_AOV_COLOR || display_pass == PASS_AOV_VALUE) {
+    /* Falcon cycles-cluster: the AOV picked in the viewport, the only AOV pass there. */
+    add_auto_pass(scene, display_pass, display_aov_name.c_str());
+  }
+  else {
+    add_auto_pass(scene, display_pass);
+  }
 
   /* Assumption is that a combined pass always exists for now, for example
    * adaptive sampling is always based on a combined pass. But we should

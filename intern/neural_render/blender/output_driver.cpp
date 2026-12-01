@@ -78,6 +78,36 @@ bool BlenderOutputDriver::update_render_tile(const Tile &tile)
   return false;
 }
 
+void BlenderOutputDriver::write_bake_dump(const Tile &tile)
+{
+  /* Light group passes have three channels (no alpha). */
+  vector<float> pixels(static_cast<size_t>(tile.size.x) * tile.size.y * 3);
+  for (const string &name : bake_dump_names_) {
+    if (!tile.get_pass_pixels(name, 3, pixels.data())) {
+      continue;
+    }
+    const string path = bake_dump_dir_ + "/" + name + ".f32";
+    FILE *f = fopen(path.c_str(), "r+b");
+    if (f == nullptr) {
+      f = fopen(path.c_str(), "w+b");
+    }
+    if (f == nullptr) {
+      continue;
+    }
+    const int32_t header[2] = {tile.full_size.x, tile.full_size.y};
+    fseek(f, 0, SEEK_SET);
+    fwrite(header, sizeof(int32_t), 2, f);
+    for (int y = 0; y < tile.size.y; y++) {
+      const long offset = long(sizeof(header)) +
+                          (long(tile.offset.y + y) * tile.full_size.x + tile.offset.x) * 3 *
+                              long(sizeof(float));
+      fseek(f, offset, SEEK_SET);
+      fwrite(pixels.data() + size_t(y) * tile.size.x * 3, sizeof(float), size_t(tile.size.x) * 3, f);
+    }
+    fclose(f);
+  }
+}
+
 void BlenderOutputDriver::write_render_tile(const Tile &tile)
 {
   if (discard_writes_) {
@@ -85,6 +115,10 @@ void BlenderOutputDriver::write_render_tile(const Tile &tile)
   }
 
   RE_engine_tile_highlight_clear_all(&b_engine_);
+
+  if (!bake_dump_dir_.empty()) {
+    write_bake_dump(tile);
+  }
 
   /* Get render result. */
   blender::RenderResult *b_rr = RE_engine_begin_result(&b_engine_,

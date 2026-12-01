@@ -121,8 +121,14 @@ BlenderSession::BlenderSession(blender::RenderEngine &b_engine,
   last_status_time = 0.0;
 }
 
+/* Falcon: the frame render() was last called for. The status line counts the frames by it; the
+ * scene's frame also moves to the frames before and after while motion is synced. It is
+ * cleared when the session ends, so the next render starts from its own frame. */
+static int falcon_anim_render_frame = INT_MIN;
+
 BlenderSession::~BlenderSession()
 {
+  falcon_anim_render_frame = INT_MIN;
   free_session();
 }
 
@@ -195,13 +201,13 @@ void BlenderSession::reset_session(blender::Main &b_data, blender::Depsgraph &b_
   }
   else {
     this->b_render = RE_engine_get_render_data(b_engine.re);
-    /* Neural Rendering: Persistent Data is decided here, the scene's checkbox is not read.
-     * Between the frames of an animation it is on: without it Blender
+    /* Neural Rendering: Persistent Data is decided here, the scene's checkbox is not read
+     * (11-21 本人「固定で有効にしたい」). Between the frames of an animation it is on: without it Blender
      * frees the engine after every frame, so the DLSS feature is made again and starts from an empty
      * history each frame (1 spp animations boiled), and the scene is synced from scratch (the 1280x720
      * 1 spp test: 1.23 s a frame off, 0.25 s on). A still is off, and render_frame_finish turns it off
      * on the last frame of an animation or a cancel, so the VRAM is given back when the render ends
-     * (memory left in use could stop a heavy scene). Only the render's own copy of the
+     * (本人「VRAMが残り続けると高負荷のシーンで止まる可能性ある」). Only the render's own copy of the
      * settings is changed. */
     if (nr_manage_persistent_data() && (b_engine.flag & blender::RE_ENGINE_PREVIEW) == 0) {
       if (b_engine.flag & blender::RE_ENGINE_ANIMATION) {
@@ -391,6 +397,9 @@ void BlenderSession::clear_denoiser_history_on_cut()
 void BlenderSession::render(blender::Depsgraph &b_depsgraph_)
 {
   falcon_request_finish_with_denoise(false);
+  if (b_scene) {
+    falcon_anim_render_frame = b_scene->r.cfra;
+  }
   b_depsgraph = &b_depsgraph_;
 
   if (session->progress.get_cancel()) {
@@ -480,7 +489,7 @@ void BlenderSession::render(blender::Depsgraph &b_depsgraph_)
                     session_params.denoise_device);
 
     /* Falcon Cycles-expansion: say it where the user looks (the status bar and the Info editor) when
-     * the chosen denoiser cannot run, not only in the log (what runs must be visible).
+     * the chosen denoiser cannot run, not only in the log (本人 11-13: what runs must be visible).
      * Once per render. */
     if (sync->get_denoiser_not_run() != DENOISER_NONE && !denoiser_not_run_reported_) {
       const string message = string_printf(
@@ -526,8 +535,8 @@ void BlenderSession::render(blender::Depsgraph &b_depsgraph_)
       effective_session_params.samples = samples;
     }
 
-    /* Neural Rendering: Halve Samples Each Frame (scene.cycles.use_neural_halve_samples; glass
-     * excluded, the other pixels halved each frame down to 1): in a
+    /* Neural Rendering: Halve Samples Each Frame (scene.cycles.use_neural_halve_samples, 11-14 本人
+     * 「ガラスは対象にせず非ガラスに対して使いたい、設定した光線の1/2ずつ落として1になるようにしたい」): in a
      * final render with DLSS, the frames after the first one and after each cut lean on the DLSS
      * history, so the pixels with no glass get half the samples of the frame before, down to 1
      * (8, 4, 2, 1, 1, ...). The glass pixels keep Glass Samples every frame: glass is told per pixel
@@ -903,7 +912,9 @@ void BlenderSession::bake(blender::Depsgraph &b_depsgraph_,
   scene->bake_manager->set_baking(scene, true);
 
   session->set_display_driver(nullptr);
-  session->set_output_driver(make_unique<BlenderOutputDriver>(b_engine));
+  unique_ptr<BlenderOutputDriver> bake_output_driver = make_unique<BlenderOutputDriver>(b_engine);
+  BlenderOutputDriver *bake_output = bake_output_driver.get();
+  session->set_output_driver(std::move(bake_output_driver));
   session->full_buffer_written_cb = [&](string_view filename) { full_buffer_written(filename); };
 
   /* Sync scene. */
@@ -927,6 +938,30 @@ void BlenderSession::bake(blender::Depsgraph &b_depsgraph_,
    * used as that on the Blender side. */
   if (!bake_setup_pass(scene, bake_type, bake_filter)) {
     session->cancel(true);
+  }
+
+  /* Falcon Cycles-expansion: with
+   * scene.cycles.bake_lightgroup_dir set, each light group of the view layer gets a Combined pass
+   * of its own in the bake as well, written by the output driver to <dir>/Combined_<group>.f32, so
+   * that one bake gives the light of every group (instead of a bake per group). */
+  {
+    blender::PointerRNA scene_rna_ptr = RNA_id_pointer_create(&b_scene->id);
+    blender::PointerRNA cscene = RNA_pointer_get(&scene_rna_ptr, "cycles");
+    const string dump_dir = get_string(cscene, "bake_lightgroup_dir");
+    vector<string> dump_names;
+    if (!dump_dir.empty()) {
+      blender::ViewLayer &b_view_layer = *DEG_get_evaluated_view_layer(b_depsgraph);
+      for (blender::ViewLayerLightgroup &b_lightgroup : b_view_layer.lightgroups) {
+        const string name = string_printf("Combined_%s", b_lightgroup.name);
+        Pass *pass = scene->create_node<Pass>();
+        pass->set_type(PASS_COMBINED);
+        pass->set_name(ustring(name));
+        pass->set_mode(PassMode::NOISY);
+        pass->set_lightgroup(ustring(b_lightgroup.name));
+        dump_names.push_back(name);
+      }
+    }
+    bake_output->set_bake_dump(dump_dir, dump_names);
   }
 
   /* Always use transparent background for baking. */
@@ -1046,7 +1081,7 @@ void BlenderSession::synchronize(blender::Depsgraph &b_depsgraph_)
     sync->sync_camera(*b_render, width, height, "");
   }
 
-  /* Neural Rendering viewport (several cameras switched by keys): looking
+  /* Neural Rendering viewport (11-14 本人「カメラが複数あってキーでカメラが切り替わるとき」): looking
    * through the camera, a switch to another camera (camera markers, or picking another one) is a
    * cut, as in a final render (clear_denoiser_history_on_cut()). The viewport's own check
    * (Session::track_viewport_activity()) only sees the camera turn more than 20 degrees, so two
@@ -1278,6 +1313,29 @@ void BlenderSession::update_status_progress()
 
   const float mem_used = (float)session->stats.mem_used / 1024.0f / 1024.0f;
   const float mem_peak = (float)session->stats.mem_peak / 1024.0f / 1024.0f;
+  /* Falcon: in an animation render, which frame of how many and the time since its first frame
+   * (11-22 本人「レンダリング総合時間や現在のフレーム枚数」, shown like the DLSS accumulation of v4).
+   * The start is kept across the frames (the session may be made again for each frame), and a
+   * render that goes back to an earlier frame, or comes after 30 s without a status, is a new one. */
+  string animstatus;
+  if (background && b_scene && (b_engine.flag & blender::RE_ENGINE_ANIMATION)) {
+    static double anim_start = 0.0;
+    static double anim_seen = 0.0;
+    static int anim_last_frame = INT_MIN;
+    const int frame = falcon_anim_render_frame != INT_MIN ? falcon_anim_render_frame :
+                                                            b_scene->r.cfra;
+    const double now = time_dt();
+    if (anim_start == 0.0 || frame < anim_last_frame || now - anim_seen > 30.0) {
+      anim_start = now;
+    }
+    anim_last_frame = frame;
+    anim_seen = now;
+    const int step = max(1, b_render->frame_step);
+    const int total = max(1, (b_render->efra - b_render->sfra) / step + 1);
+    const int index = clamp((frame - b_render->sfra) / step + 1, 1, total);
+    animstatus = string_printf("Frame %d/%d | Total: ", index, total) +
+                 time_human_readable_from_seconds(now - anim_start) + " | ";
+  }
   if (background) {
 
     if (progress > 0) {
@@ -1295,7 +1353,7 @@ void BlenderSession::update_status_progress()
    * up to date. For headless rendering, only report when something significant changes to
    * keep the console output readable. */
   if (status != last_status || (!headless && (current_time - last_status_time) > 1.0)) {
-    RE_engine_update_stats(&b_engine, "", (timestatus + status).c_str());
+    RE_engine_update_stats(&b_engine, "", (animstatus + timestatus + status).c_str());
     RE_engine_update_memory_stats(&b_engine, mem_used, mem_peak);
     last_status = status;
     last_status_time = current_time;

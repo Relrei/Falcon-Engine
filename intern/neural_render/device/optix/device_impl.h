@@ -16,6 +16,7 @@
 CCL_NAMESPACE_BEGIN
 
 class BVHOptiX;
+class Mesh;
 struct KernelParamsOptiX;
 
 /* List of OptiX program groups. */
@@ -106,6 +107,11 @@ class OptiXDevice : public CUDADevice {
   OptixProgramGroup groups[NUM_PROGRAM_GROUPS] = {};
   OptixPipelineCompileOptions pipeline_options = {};
 
+  /* Falcon cycles-cluster (2026-11-12 本人「cycles-clusterっていう名前でクラスターとcyclesの組み合わせでの動作テスト」):
+   * meshes are built as a GAS over cluster acceleration structures (CLAS, OptiX 9) instead of a
+   * triangle GAS. On when FALCON_CLUSTER=1 and the device supports CLAS. */
+  bool use_clusters = false;
+
 #  ifdef WITH_OSL
   OSLGlobals osl_globals;
   vector<OptixModule> osl_modules;
@@ -149,6 +155,9 @@ class OptiXDevice : public CUDADevice {
                        uint16_t num_motion_steps);
 
   void build_bvh(BVH *bvh, Progress &progress, bool refit) override;
+
+  /* Falcon cycles-cluster: build `bvh` (a mesh BLAS) as triangles -> CLAS -> GAS. */
+  bool build_cluster_blas(BVHOptiX *bvh, const Mesh *mesh);
 
   void release_bvh(BVH *bvh) override;
   void free_bvh_memory_delayed();

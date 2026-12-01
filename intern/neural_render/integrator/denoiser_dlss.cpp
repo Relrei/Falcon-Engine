@@ -438,7 +438,7 @@ bool DLSSDenoiser::denoise_create_if_needed(DenoiseContext &context)
   }
   params->Set(NVSDK_NGX_Parameter_PerfQualityValue, perf_quality_value);
 
-  /* The model (Falcon DLSS Model: F by default, E and D to choose),
+  /* The model (Falcon DLSS Model, 11-21 本人「最初からモデルはFでE,Dを別選択肢として出しておきたい」),
    * for every quality mode. Nothing was set before, which is the default behavior (as F). */
   {
     const unsigned int preset = (unsigned int)context.denoise_params.dlss_preset;
@@ -641,7 +641,7 @@ bool DLSSDenoiser::denoise_run(const DenoiseContext &context, const DenoisePass 
   params->Set(NVSDK_NGX_Parameter_Reset, is_reset ? 1 : 0);
   LOG_DEBUG << "Neural Rendering: DLSS evaluate, reset " << is_reset;
 
-  /* Neural Rendering (from v4; the history was not being accumulated): DLSS counts the pixel centre half
+  /* Neural Rendering (from v4, 11-14 本人「蓄積が認識してない」): DLSS counts the pixel centre half
    * a pixel further than Cycles' integer raster coordinate, so the jitter carries that half pixel.
    * Without it the reconstruction lands 0.5 px off, the history never lines up with the new
    * samples and the error does not fall over the frames (v4's 5.2 measurement: classroom 32 spp

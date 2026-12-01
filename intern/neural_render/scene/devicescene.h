@@ -118,6 +118,17 @@ class DeviceScene {
   device_vector<uint8_t> image_texture_tile_access_state;
   device_vector<KernelImageUDIM> image_texture_udims;
 
+  /* Falcon cycles-cluster: weighted ray hits per triangle (FALCON_CLUSTER_LOD_HEAT_OUT). */
+  device_vector<float> falcon_cluster_heat;
+  /* Falcon cycles-cluster: what the FALCON_VIEW passes show, per triangle. */
+  device_vector<float> falcon_view;
+  /* Falcon cycles-cluster: caustic landings and their casters (FALCON_CLUSTER_LOD_HEAT_LIGHT). */
+  device_vector<uint> falcon_cluster_caustic;
+  /* Falcon cycles-cluster: surface cache cells and coarsest-cut triangles (FALCON_SURFACE_CACHE). */
+  device_vector<uint> falcon_sc_key;
+  device_vector<float4> falcon_sc_data;
+  device_vector<uint> falcon_sc_coarse;
+
   KernelData data;
 
   DeviceScene(Device *device);

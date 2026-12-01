@@ -39,8 +39,8 @@ class Shader;
 class ShaderGraph;
 class TaskPool;
 
-/* Neural Rendering viewport Light Paths (while the checkbox is off, Falcon chooses the values for
- * NR): with the DLSS viewport denoiser
+/* Neural Rendering viewport Light Paths (11-14 本人「ライトパスはチェック項目作って外れている間は
+ * こっちで調整した値にしたい」、決める人は「Falcon が NR 用に決める」): with the DLSS viewport denoiser
  * and "Scene Light Paths" (scene.cycles.use_neural_viewport_scene_light_paths) off, the viewport
  * bounces are these instead of the scene's Light Paths. The render keeps the scene's. The values are
  * v4's Neural viewport defaults for now, to be set from measurements (shown in the Light Paths
@@ -53,8 +53,8 @@ struct NeuralViewportLightPaths {
   int transparent_bounces = 8;
 };
 
-/* Falcon Cycles-expansion render mode (scene.cycles.falcon_mode, chosen under the device):
- * EXPANSION (0) is Cycles with Falcon's additions
+/* Falcon Cycles-expansion render mode (scene.cycles.falcon_mode, 11-14 本人「デバイスの下にモードを置いて
+ * NRとExpansionをせんたくできるようにしたい」): EXPANSION (0) is Cycles with Falcon's additions
  * (bidirectional, ...), NR (1) is Neural Rendering: DLSS everywhere, frames of a few samples with
  * glass samples, the DLSS viewport light paths. */
 inline bool falcon_nr_mode(blender::PointerRNA &cscene)
@@ -62,7 +62,7 @@ inline bool falcon_nr_mode(blender::PointerRNA &cscene)
   return RNA_enum_get(&cscene, "falcon_mode") == 1;
 }
 
-/* Unlimited final render (scene.cycles.use_unlimited_render): only
+/* Unlimited final render (scene.cycles.use_unlimited_render, 11-15 本人「無制限レンダリング」): only
  * in Expansion and without denoising (denoising runs once at the end of a render). */
 inline bool falcon_unlimited_render(blender::PointerRNA &cscene)
 {

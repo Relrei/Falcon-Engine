@@ -93,6 +93,8 @@ class ImageCache {
     using device_image::device_image;
 
     uint64_t occupancy = 0;
+    /* Falcon: slots past the end of a smaller pool, kept marked as occupied. */
+    uint64_t unused_slots = 0;
 
     DeviceImageKey key() const;
   };

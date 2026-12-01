@@ -113,7 +113,7 @@ class RenderScheduler {
   /* Check whether a real-time denoiser like DLSS is active. */
   bool is_denoiser_interactive() const;
 
-  /* Neural Rendering viewport (from v4): a viewport with the DLSS
+  /* Neural Rendering viewport (from v4, 11-14 本人「1から仕組みを移して」): a viewport with the DLSS
    * denoiser renders frames of a fixed sample count (Session::update_neural_viewport_samples()),
    * moving or still, each denoised and shown once complete, and goes on until Max Samples while
    * still. The quality comes from the DLSS history. */
@@ -125,7 +125,7 @@ class RenderScheduler {
   {
     neural_frame_samples_ = samples;
   }
-  /* Samples per Frame While Moving (optional, the history continues): when above 0, a frame
+  /* Samples per Frame While Moving (11-14 本人「任意でいいや、蓄積は継続で」): when above 0, a frame
    * that begins less than 0.3 s after a reset (playback, navigation, an edit) has this many samples
    * instead, so more frames are complete before the next change and reach the DLSS history. The
    * history is not cleared for it. 0 = Samples per Frame all the time. */
@@ -517,6 +517,10 @@ class RenderScheduler {
 
   /* Background (offline) rendering. */
   bool background_;
+
+  /* Falcon: SessionParams::display_update and display_update_samples, for final renders only. */
+  int display_update_ = 0;
+  int display_update_samples_ = 16;
 
   /* Pixel size is used to force lower resolution render for final pass. Useful for retina or other
    * types of hi-dpi displays. */

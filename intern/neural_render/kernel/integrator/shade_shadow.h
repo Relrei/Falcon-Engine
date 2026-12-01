@@ -134,7 +134,7 @@ ccl_device_inline float3 fast_caustics_spectral_eval(const float cos_theta,
   /* Fold signature from the closure normal vs the smooth shading normal: normal maps and bump
    * turn plain concentric rings into folded light ribbons. Not against the geometric normal: with
    * Shade Smooth that difference jumps at every face edge and printed the polygons into the
-   * caustics (Shade Smooth did not smooth what FFC drew). */
+   * caustics (11-20 本人「スムース賭けてもFFCに出てくるものが影響を受けないから滑らかにならない」). */
   const float facet_diff = len(N - N_smooth);
   const float facet_fold = clamp(facet_diff * 0.85f, 0.0f, 0.38f);
   const float ribbon_edge = 1.0f + clamp(facet_diff * 1.4f, 0.0f, 1.2f) * dist_atten;

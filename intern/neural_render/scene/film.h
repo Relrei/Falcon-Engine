@@ -40,6 +40,8 @@ class Film : public Node {
   NODE_SOCKET_API(float, pass_alpha_threshold)
 
   NODE_SOCKET_API(PassType, display_pass)
+  /* Falcon cycles-cluster: name of the AOV pass when display_pass is an AOV (viewport). */
+  NODE_SOCKET_API(ustring, display_aov_name)
   NODE_SOCKET_API(bool, show_active_pixels)
 
   NODE_SOCKET_API(FilterType, filter_type)

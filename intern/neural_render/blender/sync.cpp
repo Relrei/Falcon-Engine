@@ -15,6 +15,7 @@
 #include "RNA_types.hh"
 
 #include "scene/background.h"
+#include "scene/falcon_cluster_lod.h"
 #include "scene/bake.h"
 #include "scene/camera.h"
 #include "scene/curves.h"
@@ -51,6 +52,29 @@ static const char *cryptomatte_prefix = "Crypto";
 
 /* Constructor */
 
+/* Falcon cycles-cluster: the cluster settings of the render settings panel (2026-11-23 本人
+ * 「オンオフで切り替えれるように」「一時的に新規項目追加してそこで管理」). */
+static FalconClusterSettings falcon_cluster_settings_from(blender::PointerRNA &cscene)
+{
+  FalconClusterSettings s;
+  s.enabled = get_boolean(cscene, "falcon_cluster_lod");
+  s.pixels = get_float(cscene, "falcon_cluster_lod_pixels");
+  if (get_boolean(cscene, "falcon_cluster_lod_use_distance")) {
+    s.near_m = get_float(cscene, "falcon_cluster_lod_near");
+    s.far_m = get_float(cscene, "falcon_cluster_lod_far");
+  }
+  s.far_pixels = get_float(cscene, "falcon_cluster_lod_far_pixels");
+  s.max_triangles = get_boolean(cscene, "falcon_cluster_lod_use_limit") ?
+                        get_int(cscene, "falcon_cluster_lod_max_triangles") :
+                        0;
+  s.live_samples = get_boolean(cscene, "falcon_cluster_lod_live") ?
+                       get_int(cscene, "falcon_cluster_lod_live_samples") :
+                       0;
+  s.live_move = get_float(cscene, "falcon_cluster_lod_live_move");
+  s.normal = get_float(cscene, "falcon_cluster_lod_normal");
+  return s;
+}
+
 BlenderSync::BlenderSync(blender::RenderEngine &b_engine,
                          blender::Main &b_data,
                          blender::Scene &b_scene,
@@ -82,6 +106,7 @@ BlenderSync::BlenderSync(blender::RenderEngine &b_engine,
   dicing_rate = preview ? RNA_float_get(&cscene, "preview_dicing_rate") :
                           RNA_float_get(&cscene, "dicing_rate");
   max_subdivisions = RNA_int_get(&cscene, "max_subdivisions");
+  FalconClusterLod::set_settings(falcon_cluster_settings_from(cscene));
 }
 
 BlenderSync::~BlenderSync() = default;
@@ -246,6 +271,23 @@ void BlenderSync::sync_recalc(blender::Depsgraph &b_depsgraph,
     }
   }
   ITER_END;
+
+  /* Falcon cycles-cluster: a changed cluster setting exports every mesh again, so it is cut
+   * again (or put back whole) with the new settings. */
+  {
+    blender::PointerRNA scene_rna_ptr = RNA_id_pointer_create(&b_scene->id);
+    blender::PointerRNA cscene = RNA_pointer_get(&scene_rna_ptr, "cycles");
+    const FalconClusterSettings cluster = falcon_cluster_settings_from(cscene);
+    if (cluster != FalconClusterLod::get_settings()) {
+      FalconClusterLod::set_settings(cluster);
+      has_updates_ = true;
+      for (const pair<const GeometryKey, Geometry *> &iter : geometry_map.key_to_scene_data()) {
+        if (iter.second->is_mesh()) {
+          geometry_map.set_recalc(iter.first.id);
+        }
+      }
+    }
+  }
 
   if (use_adaptive_subdivision) {
     /* Mark all meshes as needing to be exported again if dicing changed. */
@@ -532,13 +574,15 @@ void BlenderSync::sync_integrator(blender::ViewLayer &b_view_layer,
 
   /* Falcon Cycles-expansion: bidirectional light transport (integrator/bidirectional.h). */
   integrator->set_use_bidirectional(get_boolean(cscene, "use_bidirectional"));
-  integrator->set_use_bidirectional_auto(get_boolean(cscene, "use_bidirectional_auto"));
+  /* Automatic is no longer offered (11-23 本人「モード自動はいらない」): old files with it on render
+   * with the techniques of their Method, none stopped. */
+  integrator->set_use_bidirectional_auto(false);
   integrator->set_bidirectional_photons(get_int(cscene, "bidirectional_photons"));
   const bool use_bidir_ext = get_boolean(cscene, "use_bidirectional_extensions");
   integrator->set_bidirectional_photon_strength(
       use_bidir_ext ? get_float(cscene, "bidirectional_photon_strength") : 1.0f);
-  /* Caustic Spread blurred the fold lines too; Glow below took its place (sharp lines with a
-   * thin spread around them). Old files keep the value, unused. */
+  /* Caustic Spread blurred the fold lines too; Glow below took its place (11-21 本人「くっきり見える筋と
+   * 薄く広がる感じ」). Old files keep the value, unused. */
   integrator->set_bidirectional_caustic_spread(1.0f);
   integrator->set_bidirectional_line_boost(
       use_bidir_ext ? get_float(cscene, "bidirectional_line_boost") : 0.0f);
@@ -556,9 +600,17 @@ void BlenderSync::sync_integrator(blender::ViewLayer &b_view_layer,
   integrator->set_use_bidirectional_manifold(get_boolean(cscene, "use_bidirectional_manifold"));
   integrator->set_bidirectional_max_light_bounces(
       get_int(cscene, "bidirectional_max_light_bounces"));
-  /* Keep Photon Map is always on; the setting is no
+  /* Keep Photon Map is always on (11-21 本人「既定での蓄積を保存は常に効かせたい」); the setting is no
    * longer shown, and old files with it off keep the map too. */
   integrator->set_use_bidirectional_photon_cache(true);
+  /* Caustics Override: the photons take the first hit too, and Dispersion may be kept to the folds
+   * (11-23 本人「オーバーライド中はフォトンへ」「折り返しが多いところに分散の効果…チェック項目」). */
+  integrator->set_use_bidirectional_photons_first_hit(use_bidir_ext);
+  integrator->set_use_bidirectional_dispersion_folds(
+      use_bidir_ext && get_boolean(cscene, "use_bidirectional_dispersion_folds"));
+  integrator->set_use_bake_photon_gi(get_boolean(cscene, "bake_photon_gi"));
+  integrator->set_use_bake_spatial_cache(get_boolean(cscene, "bake_spatial_cache"));
+  integrator->set_bake_spatial_cache_cell(get_float(cscene, "bake_spatial_cache_cell"));
   const int unidir_mode = get_enum(cscene, "caustics_unidir_mode", 2, 1);
   integrator->set_use_sms_caustics(unidir_mode == 1);
   integrator->set_sms_max_iterations(get_int(cscene, "sms_max_iterations"));
@@ -699,7 +751,24 @@ void BlenderSync::sync_film(blender::ViewLayer &b_view_layer,
 
   if (b_v3d) {
     const BlenderViewportParameters new_viewport_parameters(b_screen, b_v3d, use_developer_ui);
-    film->set_display_pass(new_viewport_parameters.display_pass);
+    PassType display_pass = new_viewport_parameters.display_pass;
+    ustring display_aov_name;
+    if (display_pass == PASS_AOV_COLOR) {
+      /* Falcon cycles-cluster: the AOV of the view layer with that name, color or value. */
+      display_pass = PASS_COMBINED;
+      for (blender::ViewLayerAOV &b_aov : b_view_layer.aovs) {
+        if ((b_aov.flag & blender::AOV_CONFLICT) == 0 &&
+            new_viewport_parameters.display_aov_name == b_aov.name)
+        {
+          display_pass = (b_aov.type == blender::AOV_TYPE_COLOR) ? PASS_AOV_COLOR :
+                                                                   PASS_AOV_VALUE;
+          display_aov_name = ustring(b_aov.name);
+          break;
+        }
+      }
+    }
+    film->set_display_pass(display_pass);
+    film->set_display_aov_name(display_aov_name);
     film->set_show_active_pixels(new_viewport_parameters.show_active_pixels);
   }
 
@@ -1188,9 +1257,9 @@ SessionParams BlenderSync::get_session_params(blender::RenderEngine &b_engine,
     params.sample_subset_offset = 0;
     params.sample_subset_length = 0;
 
-    /* Neural Rendering viewport (from v4): with the DLSS viewport
+    /* Neural Rendering viewport (from v4, 11-14 本人「1から仕組みを移して」): with the DLSS viewport
      * denoiser, frames of the Neural counts up to the Neural Max Samples, apart from the Cycles
-     * viewport samples (Cycles and Neural Rendering have separate sample settings).
+     * viewport samples (本人 10-29「Cycles とニューラルレンダリングのサンプルの項目ってわけられる？」).
      * Whether DLSS can run on the device is checked by the integrator sync: without it the
      * denoiser is off and the scheduler does not take the Neural path. */
     params.neural = falcon_nr_mode(cscene);
@@ -1235,10 +1304,12 @@ SessionParams BlenderSync::get_session_params(blender::RenderEngine &b_engine,
   if (background) {
     params.time_limit = (double)get_float(cscene, "time_limit");
     if (falcon_unlimited_render(cscene)) {
-      /* Unlimited: the most samples Cycles can render, no time limit; Esc keeps the image so far. */
+      /* Unlimited: the most samples Cycles can render until Esc (which keeps the image so far), or
+       * until the Time Limit when it is set (11-22 本人「時間指定だけは残しておいてほしい」). */
       params.samples = Integrator::MAX_SAMPLES;
-      params.time_limit = 0.0;
     }
+    params.display_update = get_enum(cscene, "display_update", 3, 0);
+    params.display_update_samples = get_int(cscene, "display_update_samples");
   }
   else {
     /* For the viewport it kind of makes more sense to think in terms of the noise floor, which
@@ -1334,7 +1405,7 @@ DenoiseParams BlenderSync::get_denoise_params(blender::Scene &b_scene,
     input_passes = (DenoiserInput)get_enum(
         cscene, "preview_denoising_input_passes", DENOISER_INPUT_NUM, DENOISER_INPUT_RGB_ALBEDO);
 
-    /* Falcon Cycles-expansion: there is no "Automatic" viewport denoiser (what runs must be
+    /* Falcon Cycles-expansion: there is no "Automatic" viewport denoiser (本人 11-13: what runs must be
      * visible). Files saved with it store 0 and read as OpenImageDenoise, as the add-on shows them. */
     if (denoising.type == DENOISER_NONE) {
       denoising.type = DENOISER_OPENIMAGEDENOISE;
@@ -1348,7 +1419,7 @@ DenoiseParams BlenderSync::get_denoise_params(blender::Scene &b_scene,
     denoising.type = DENOISER_DLSS;
   }
 
-  /* Falcon Cycles-expansion: the chosen denoiser runs or nothing does (no switching to
+  /* Falcon Cycles-expansion: the chosen denoiser runs or nothing does (本人 11-13: no switching to
    * another denoiser behind the user's back). DLSS and OptiX need a device that has them; without
    * one the image is not denoised, and the log and the Denoise panel say so. OpenImageDenoise runs
    * everywhere (on the CPU when no GPU can). */
@@ -1372,7 +1443,7 @@ DenoiseParams BlenderSync::get_denoise_params(blender::Scene &b_scene,
     denoising.start_sample = 0;
     denoising.quality = DENOISER_QUALITY_HIGH;
     denoising.upscale_factor = 1.0f;
-    /* Falcon Cycles-expansion: final
+    /* Falcon Cycles-expansion (11-14 本人「レンダリングもアップスケールモード追加してほしい」): final
      * renders have their own Upscale Mode (denoising_upscale_quality, default None). */
     {
       switch ((DenoiserUpscaleQuality)get_enum(cscene,

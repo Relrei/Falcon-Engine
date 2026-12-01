@@ -89,7 +89,7 @@ class DenoiseParams : public Node {
   DenoiserQuality quality = DENOISER_QUALITY_HIGH;
   float upscale_factor = 1.0f;
   /* DLSS Ray Reconstruction model, the NVSDK_NGX_RayReconstruction_Hint_Render_Preset value
-   * (F by default, E and D to choose): 6 = F, 5 = E, 4 = D. */
+   * (11-21 本人「最初からモデルはFでE,Dを別選択肢として出しておきたい」): 6 = F, 5 = E, 4 = D. */
   int dlss_preset = 6;
 
   static const NodeEnum *get_type_enum();

@@ -219,8 +219,8 @@ void PathTrace::render_pipeline(RenderWork render_work)
 
   /* Falcon Cycles-expansion progressive photon mapping traces new photons every 8 samples (below);
    * an offline render took the samples after the first in one go, so its photon map was traced
-   * once and its noise stayed in the image as flat blotches with hard edges, like
-   * flat paint. The works end at the next
+   * once and its noise stayed in the image as flat blotches with hard edges (11-21 本人「薄いところと
+   * 濃いところでややはっきりしすぎて厚塗りというよりかはベタ塗りに近い」). The works end at the next
    * multiple of 8 samples. */
   if (device_scene_->data.integrator.nr_photon_capacity > 0) {
     const int next_start = render_scheduler_.get_num_rendered_samples() +
@@ -533,73 +533,80 @@ void PathTrace::path_trace(RenderWork &render_work)
   thread_capture_fp_settings();
 
   /* Falcon Cycles-expansion progressive photon mapping: run the photon pass at the start of a
-   * frame and every 8 samples with a shrinking gather radius, then sync to all devices. */
-  /* A Neural viewport frame starts at sample 0 again while nothing changed; the photon map is kept
-   * then (Integrator::device_update_pixel_jitter()) and its passes go on over the frames. */
-  const int photon_sample = render_work.path_trace.total_start_sample;
-  /* A full Integrator::device_update() without a reset (a setting of the integrator) cleared the
-   * photon map: start again from the first pass instead of going on without photons. */
+   * frame and every 8 samples with a shrinking gather radius, then sync to all devices.
+   * For bake SPPM (NR_BIDIR_BAKE_GI_FLAG), split large sample chunks into 16-sample SPPM passes
+   * so photons are re-traced and the gather radius shrinks progressively during background bakes. */
   const KernelIntegrator &photon_kintegrator = device_scene_->data.integrator;
-  const bool photons_cleared = photon_kintegrator.nr_photon_capacity > 0 &&
-                               photon_kintegrator.nr_photon_radius == 0.0f;
-  if (photon_sample == 0 || photons_cleared) {
-    last_photon_progressive_pass_ = -1;
-  }
-  const int photon_pass = photons_cleared ? 0 : photon_sample / 8;
-  if (photon_pass > last_photon_progressive_pass_ && num_works > 0 &&
-      !path_trace_works_[0]->get_device()->have_error())
+  const bool bake_sppm = (photon_kintegrator.bidirectional_pad1 & NR_BIDIR_BAKE_GI_FLAG) != 0 &&
+                         photon_kintegrator.nr_photon_capacity > 0;
+  const int sppm_step = bake_sppm ? 16 : render_work.path_trace.num_samples;
+  const int total_work_samples = render_work.path_trace.num_samples;
+
+  for (int done_samples = 0; done_samples < total_work_samples && !is_cancel_requested();
+       done_samples += sppm_step)
   {
-    const bool ran_photons = path_trace_works_[0]->render_photons(
-        render_work.path_trace.sample_offset, photon_pass);
-    last_photon_progressive_pass_ = photon_pass;
-    if (ran_photons && num_works > 1) {
-      device_scene_->nr_photons.copy_to_device();
-      device_scene_->nr_photon_cells.copy_to_device();
-      device_->const_copy_to("data", &device_scene_->data, sizeof(device_scene_->data));
+    const int sub_samples = min(sppm_step, total_work_samples - done_samples);
+    const int sub_start = render_work.path_trace.start_sample + done_samples;
+    const int photon_sample = render_work.path_trace.total_start_sample + done_samples;
+    const bool photons_cleared = device_scene_->data.integrator.nr_photon_capacity > 0 &&
+                                 device_scene_->data.integrator.nr_photon_radius == 0.0f;
+    if (photon_sample == 0 || photons_cleared) {
+      last_photon_progressive_pass_ = -1;
     }
-  }
-
-  parallel_for(0, num_works, [&](int i) {
-    const double work_start_time = time_dt();
-    const int num_samples = render_work.path_trace.num_samples;
-
-    PathTraceWork *path_trace_work = path_trace_works_[i].get();
-    if (path_trace_work->get_device()->have_error()) {
-      return;
-    }
-
-    PathTraceWork::RenderStatistics statistics;
-    path_trace_work->render_samples(statistics,
-                                    render_work.path_trace.start_sample,
-                                    num_samples,
-                                    render_work.path_trace.sample_offset);
-
-    if (!is_cancel_requested() && num_works == 1) {
-      path_trace_work->update_photon_auto(render_work.path_trace.start_sample, num_samples);
-    }
-
-    if (light_trace_samples > 0 && !is_cancel_requested()) {
-      PathTraceWork::RenderStatistics light_statistics;
-      if (path_trace_work->render_light_paths(light_statistics,
-                                              render_work.path_trace.start_sample,
-                                              light_trace_samples,
-                                              render_work.path_trace.sample_offset))
-      {
-        LOG_DEBUG << "Cycles-expansion: rendered the light paths of " << light_trace_samples
-                  << " samples";
+    const int pass_stride = bake_sppm ? 16 : 8;
+    const int photon_pass = photons_cleared ? 0 : photon_sample / pass_stride;
+    if (photon_pass > last_photon_progressive_pass_ && num_works > 0 &&
+        !path_trace_works_[0]->get_device()->have_error())
+    {
+      const bool ran_photons = path_trace_works_[0]->render_photons(
+          render_work.path_trace.sample_offset, photon_pass);
+      last_photon_progressive_pass_ = photon_pass;
+      if (ran_photons && num_works > 1) {
+        device_scene_->nr_photons.copy_to_device();
+        device_scene_->nr_photon_cells.copy_to_device();
+        device_->const_copy_to("data", &device_scene_->data, sizeof(device_scene_->data));
       }
     }
 
-    DCHECK(isfinite(statistics.occupancy));
+    parallel_for(0, num_works, [&](int i) {
+      const double work_start_time = time_dt();
 
-    const double work_time = time_dt() - work_start_time;
-    work_balance_infos_[i].time_spent += work_time;
-    work_balance_infos_[i].occupancy = statistics.occupancy;
+      PathTraceWork *path_trace_work = path_trace_works_[i].get();
+      if (path_trace_work->get_device()->have_error()) {
+        return;
+      }
 
-    LOG_INFO << "Rendered " << num_samples << " samples in " << work_time << " seconds ("
-             << work_time / num_samples
-             << " seconds per sample), occupancy: " << statistics.occupancy;
-  });
+      PathTraceWork::RenderStatistics statistics;
+      path_trace_work->render_samples(
+          statistics, sub_start, sub_samples, render_work.path_trace.sample_offset);
+
+      if (!is_cancel_requested() && num_works == 1) {
+        path_trace_work->update_photon_auto(sub_start, sub_samples);
+      }
+
+      if (light_trace_samples > 0 && done_samples == 0 && !is_cancel_requested()) {
+        PathTraceWork::RenderStatistics light_statistics;
+        if (path_trace_work->render_light_paths(light_statistics,
+                                                render_work.path_trace.start_sample,
+                                                light_trace_samples,
+                                                render_work.path_trace.sample_offset))
+        {
+          LOG_DEBUG << "Cycles-expansion: rendered the light paths of " << light_trace_samples
+                    << " samples";
+        }
+      }
+
+      DCHECK(isfinite(statistics.occupancy));
+
+      const double work_time = time_dt() - work_start_time;
+      work_balance_infos_[i].time_spent += work_time;
+      work_balance_infos_[i].occupancy = statistics.occupancy;
+
+      LOG_INFO << "Rendered " << sub_samples << " samples in " << work_time << " seconds ("
+               << work_time / sub_samples
+               << " seconds per sample), occupancy: " << statistics.occupancy;
+    });
+  }
 
   float occupancy_accum = 0.0f;
   for (const WorkBalanceInfo &balance_info : work_balance_infos_) {
@@ -821,8 +828,8 @@ void PathTrace::denoise(const RenderWork &render_work)
    * real jitter of zero: it adds half a pixel to a real jitter only. */
   const float2 pixel_jitter = device_scene_->data.integrator.pixel_jitter;
 
-  /* Neural viewport, No Past Frames (from v4; each frame accumulates only in place, no past
-   * frames): the DLSS history is cleared every frame. v4 also told DLSS the middle of the jitters
+  /* Neural viewport, No Past Frames (from v4, 本人 10-24「毎フレームその場での蓄積のみで過去フレームを
+   * 使わない」): the DLSS history is cleared every frame. v4 also told DLSS the middle of the jitters
    * of the frames added up in the buffer; here it gets the last one. */
   if (render_scheduler_.is_dlss_no_history()) {
     denoiser_->clear_temporal_history();

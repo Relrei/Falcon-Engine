@@ -123,8 +123,7 @@ class AddPresetCaustics(AddPresetBase, Operator):
     ]
 
     preset_values = [
-        "cycles.use_bidirectional",
-        "cycles.bidirectional_mode",
+        "cycles.caustics_method",
         "cycles.bidirectional_photons",
         "cycles.use_bidirectional_extensions",
         "cycles.bidirectional_photon_strength",
@@ -133,8 +132,8 @@ class AddPresetCaustics(AddPresetBase, Operator):
         "cycles.bidirectional_glow",
         "cycles.bidirectional_glow_radius",
         "cycles.bidirectional_dispersion",
+        "cycles.use_bidirectional_dispersion_folds",
         "cycles.bidirectional_max_light_bounces",
-        "cycles.caustics_unidir_mode",
         "cycles.blur_glossy",
         "cycles.caustics_reflective",
         "cycles.caustics_refractive",

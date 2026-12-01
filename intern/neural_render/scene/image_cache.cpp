@@ -347,6 +347,35 @@ device_image *ImageCache::load_image_full(Device &device,
 
 /* Tile image pool management. */
 
+/* Falcon cycles-cluster (2026-11-13): CUDA gives allocations above 1 MiB in 2 MiB steps
+ * (measured on an RTX 3080: 1,183,744 bytes took 2,097,152). A pool of 64 RGBA8 tiles of 64 + 4
+ * pixels is 1.13 MiB, so 43% of the tile memory was lost (Bistro: about 1.5 GB with rays from the
+ * lights). With FALCON_TILE_POOL_FIT=1 a pool holds as many tiles (at most 64) as wastes the
+ * least after that rounding: 56 tiles of RGBA8, which fit in 1 MiB. */
+static int falcon_pool_tiles(const size_t tile_bytes, const int max_tiles)
+{
+  static const bool fit = [] {
+    const char *e = getenv("FALCON_TILE_POOL_FIT");
+    return e && atoi(e) != 0;
+  }();
+  if (!fit || tile_bytes == 0) {
+    return max_tiles;
+  }
+  const size_t mib = size_t(1) << 20;
+  int best = max_tiles;
+  double best_ratio = 1e30;
+  for (int n = max_tiles; n >= 1; n--) {
+    const size_t size = size_t(n) * tile_bytes;
+    const size_t step = (size > mib) ? 2 * mib : 64 * 1024;
+    const double ratio = double((size + step - 1) / step * step) / double(size);
+    if (ratio < best_ratio - 1e-3) {
+      best_ratio = ratio;
+      best = n;
+    }
+  }
+  return best;
+}
+
 device_image &ImageCache::alloc_tile(Device &device,
                                      ImageDataType type,
                                      InterpolationType interpolation,
@@ -398,7 +427,12 @@ device_image &ImageCache::alloc_tile(Device &device,
     img = new_img.get();
     images.replace(image_info_id, std::move(new_img));
 
-    img->alloc(tile_size_padded * TILE_IMAGE_MAX_TILES, tile_size_padded);
+    const size_t tile_bytes = size_t(tile_size_padded) * size_t(tile_size_padded) *
+                              img->data_elements * datatype_size(img->data_type);
+    const int pool_tiles = falcon_pool_tiles(tile_bytes, TILE_IMAGE_MAX_TILES);
+    img->unused_slots = (pool_tiles < 64) ? ~((uint64_t(1) << pool_tiles) - 1) : 0;
+    img->occupancy = img->unused_slots;
+    img->alloc(tile_size_padded * pool_tiles, tile_size_padded);
     tile_offset = 0;
 
     stats.add_tiled_bytes(img->memory_size());
@@ -470,7 +504,7 @@ void ImageCache::free_tile(const KernelTileDescriptor tile, const bool free_empt
     it_first_free->second = std::min(size_t(image_info_id), it_first_free->second);
   }
 
-  if (img->occupancy == 0 && free_empty_image) {
+  if (img->occupancy == img->unused_slots && free_empty_image) {
     /* All tiles free, remove the device image entirely. */
     stats.remove_tiled_bytes(img->memory_size());
     deferred_updates.erase(images[image_info_id]);

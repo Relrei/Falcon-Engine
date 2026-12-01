@@ -305,7 +305,7 @@ def enum_preview_denoiser(self, context):
     oidn_items = enum_openimagedenoise_denoiser(self, context)
     dlss_items = enum_dlss_denoiser(self, context)
 
-    # Falcon Cycles-expansion: no "Automatic" (what runs must be visible). Files that stored it
+    # Falcon Cycles-expansion: no "Automatic" (本人 11-13: what runs must be visible). Files that stored it
     # are set to OpenImageDenoise when opened (version_update.py).
     items = []
     if not (len(optix_items) or len(oidn_items) or len(dlss_items)):
@@ -475,6 +475,44 @@ def _bidirectional_mode_update(self, _context):
         self.use_bidirectional_photon_mapping = True
 
 
+# 11-23 本人「モード自動はいらない、というかモードはいるの…？方式にまとめて」「チェックも消して 1 つに」:
+# the Caustics panel shows one Method. It reads and writes the settings the render already uses
+# (use_bidirectional, the light tracing / photon mapping switches, caustics_unidir_mode), so old files
+# and presets keep working and nothing has to be moved. Automatic is gone (blender/sync.cpp).
+_CAUSTICS_METHODS = ('MNEE', 'SMS', 'LIGHT_TRACING', 'PHOTON_MAPPING', 'BOTH')
+
+
+def _caustics_method_get(self):
+    if self.use_bidirectional:
+        lt = self.use_bidirectional_light_tracing
+        pm = self.use_bidirectional_photon_mapping
+        if lt and not pm:
+            return 2
+        if pm and not lt:
+            return 3
+        return 4
+    return 1 if self.caustics_unidir_mode == 'SMS' else 0
+
+
+def _caustics_method_set(self, value):
+    method = _CAUSTICS_METHODS[value]
+    if method in {'MNEE', 'SMS'}:
+        self.caustics_unidir_mode = method
+        self.use_bidirectional = False
+        return
+    self.use_bidirectional_auto = False
+    self.use_bidirectional_light_tracing = method in {'LIGHT_TRACING', 'BOTH'}
+    self.use_bidirectional_photon_mapping = method in {'PHOTON_MAPPING', 'BOTH'}
+    self.bidirectional_mode = method
+    self.use_bidirectional = True
+
+
+def _caustics_method_update(_self, context):
+    # As for the Bidirectional checkbox it replaces: the Caustics items of the Principled BSDF follow.
+    from . import fake_fast_caustics_node
+    fake_fast_caustics_node.sync_principled_bidirectional(context.scene)
+
+
 class NeuralRenderRenderSettings(bpy.types.PropertyGroup):
     __slots__ = ()
 
@@ -528,7 +566,7 @@ class NeuralRenderRenderSettings(bpy.types.PropertyGroup):
         items=enum_denoising_input_passes,
         default='RGB_ALBEDO_NORMAL',
     )
-    # The DLSS Ray Reconstruction model: F by default, E and D to choose (integrator/denoiser_dlss.cpp).
+    # 11-21 本人「最初からモデルはFでE,Dを別選択肢として出しておきたい」(integrator/denoiser_dlss.cpp).
     dlss_model: EnumProperty(
         name="Model",
         description="DLSS Ray Reconstruction model, for the render and the viewport",
@@ -561,7 +599,7 @@ class NeuralRenderRenderSettings(bpy.types.PropertyGroup):
             ('REPLACE_REFLECT', "Replace Surface and Reflection",
              "As Replace Surface, plus the glass's own reflection in the specular albedo"),
         ),
-        # Pass-through on by default: Albedo and Normal (as good as Replace,
+        # 11-16 本人「通り抜けデフォルトで有効にしてほしい」: Albedo and Normal (11-13: as good as Replace,
         # less grain on glass, the same speed).
         default='ALBEDO_NORMAL',
     )
@@ -618,7 +656,7 @@ class NeuralRenderRenderSettings(bpy.types.PropertyGroup):
         description="Perform denoising on GPU devices configured in the system tab in the user preferences. This is significantly faster than on CPU, but requires additional GPU memory. When large scenes need more GPU memory, this option can be disabled",
         default=True,
     )
-    # Falcon Cycles-expansion: the DLSS
+    # Falcon Cycles-expansion (11-14 本人「レンダリングもアップスケールモード追加してほしい」): the DLSS
     # upscaling of final renders (blender/sync.cpp get_denoise_params()). Default None: full resolution.
     denoising_upscale_quality: EnumProperty(
         name="Render Denoising Upscale Quality",
@@ -641,12 +679,12 @@ class NeuralRenderRenderSettings(bpy.types.PropertyGroup):
         min=1, max=(1 << 24),
         default=4096,
     )
-    # Falcon NR: v4's glass samples (fewer than 8 are enough). The
+    # Falcon NR 11-12 (本人「ガラスも本数は8より小さくて良い」・「空いてたら進めて」): v4's glass samples. The
     # pixels whose camera ray first hits glass go on to this many samples, the rest stop at Samples
     # (blender/sync.cpp → Integrator::nr_glass_samples). Measured 11-12 with ref 4096: the glass
     # error keeps falling with more samples (16 → 256: 0.0062 → 0.0028), so it is noise, not DLSS.
-    # Halve the samples of the non-glass pixels each frame down to 1, glass excluded
-    # (blender/session.cpp BlenderSession::render()).
+    # 11-14 本人「１コマあたりのパスを減らすならガラスは対象にせず非ガラスに対して使いたい、設定した光線の1/2ずつ落と
+    # して1になるようにしたい」(blender/session.cpp BlenderSession::render()).
     use_neural_halve_samples: BoolProperty(
         name="Halve Samples Each Frame",
         description="Final renders with DLSS: the frames after the first one and after each cut lean "
@@ -669,11 +707,11 @@ class NeuralRenderRenderSettings(bpy.types.PropertyGroup):
         max=(1 << 24),
         default=1024,
     )
-    # Falcon Neural Rendering viewport (from v4): with the DLSS viewport
+    # Falcon Neural Rendering viewport (from v4, 11-14 本人「1から仕組みを移して」): with the DLSS viewport
     # denoiser, the viewport renders frames of these counts, moving or still, up to its own Max Samples
     # (session/session.cpp Session::update_neural_viewport_samples(), integrator/render_scheduler.cpp).
-    # v4: separate viewport settings for Neural Rendering samples, the history on/off, and using only
-    # the last second of history.
+    # v4: 10-29 本人「ビューポートに別の 4 項目」「Cycles とニューラルレンダリングのサンプルの項目ってわけられる？」
+    # 「履歴って ON OFF できる？」「直近 1 秒分だけ使う」.
     neural_viewport_samples: IntProperty(
         name="Samples per Frame",
         description="DLSS viewport: samples per pixel of each frame, moving or still. While still, "
@@ -689,7 +727,7 @@ class NeuralRenderRenderSettings(bpy.types.PropertyGroup):
         min=0, soft_max=64, max=4096,
         default=16,
     )
-    # Optional; the DLSS history is kept through it.
+    # 11-14 本人「任意でいいや、蓄積は継続で」: optional, the DLSS history is kept through it.
     neural_viewport_moving_samples: IntProperty(
         name="Samples per Frame While Moving",
         description="DLSS viewport: samples per pixel of the frames begun while the view keeps changing "
@@ -713,8 +751,8 @@ class NeuralRenderRenderSettings(bpy.types.PropertyGroup):
         "view is still; the glass samples are not used then, and grain or flicker may increase",
         default=True,
     )
-    # A checkbox for the light paths; while it is off, Falcon chooses the values for NR:
-    # off = Falcon's bounces (blender/sync.h NeuralViewportLightPaths), on = the scene's.
+    # 11-14 本人「ライトパスはチェック項目作って外れている間はこっちで調整した値にしたい」(値は「Falcon が NR 用に
+    # 決める」): off = Falcon's bounces (blender/sync.h NeuralViewportLightPaths), on = the scene's.
     use_neural_viewport_scene_light_paths: BoolProperty(
         name="Scene Light Paths",
         description="DLSS viewport: use the scene's Light Paths. Off uses the bounces Falcon chose for "
@@ -889,12 +927,12 @@ class NeuralRenderRenderSettings(bpy.types.PropertyGroup):
 
     # Falcon Cycles-expansion: bidirectional light transport (intern/neural_render/integrator/bidirectional.h).
     # The strategies are turned on one by one; the ones not implemented yet render as plain path tracing.
-    # Falcon Cycles-expansion render mode, under the device: NR or Expansion (Expansion shows the usual
-    # Cycles panels plus bidirectional; NR the same):
+    # Falcon Cycles-expansion render mode (11-14 本人「デバイスの下にモードを置いてNRとExpansionをせんたく
+    # できるようにしたい」「Expansionはいつもどおりのcyclesのパネルに戻るけど双方向が使えたり(NRも同様)」):
     # blender/sync.h falcon_nr_mode(). The item numbers are read by the C++ side (EXPANSION 0, NR 1).
-    # Unlimited render: works only with the denoiser off
+    # 11-15 本人「レンダリングで無制限レンダリングという項目 機能するにはデノイザーを切る必要あり」
     # (blender/sync.cpp get_session_params()).
-    # Falcon Light Mixer (light_mixer.py).
+    # Falcon Light Mixer (light_mixer.py, 11-15 本人「1~3を入れてみて」).
     use_light_mixer: BoolProperty(
         name="Light Mixer",
         description="Change the strength and color of each light group after rendering, in the "
@@ -905,9 +943,101 @@ class NeuralRenderRenderSettings(bpy.types.PropertyGroup):
     light_mixer: CollectionProperty(type=NeuralRenderLightMixerItem)
     use_unlimited_render: BoolProperty(
         name="Unlimited",
-        description="Final renders go on adding samples until stopped (Esc keeps the image so far). "
-        "Only without denoising, which runs once at the end of a render",
+        description="Final renders go on adding samples until stopped (Esc keeps the image so far), "
+        "or until the Time Limit when it is set. Only without denoising, which runs once at the end "
+        "of a render",
         default=False,
+    )
+    # 11-22 本人「レンダリングするときの項目に表示するかしないかを選択できるようにしたい」
+    display_update: EnumProperty(
+        name="Progress Display",
+        description="How a final render shows the image while it renders",
+        items=(
+            ('AUTO', "Automatic", "Update the image every few seconds, as Cycles does"),
+            ('OFF', "Off", "Show the image only when the render ends, and schedule the work as a "
+             "command-line render does"),
+            ('SAMPLES', "Every N Samples", "Update the image after every given number of samples. "
+             "Small numbers update smoothly, at some cost in speed"),
+        ),
+        default='AUTO',
+    )
+    display_update_samples: IntProperty(
+        name="Samples per Update",
+        description="Samples rendered between two updates of the image",
+        min=1, max=4096, soft_max=256, default=16,
+    )
+    # Falcon cycles-cluster (2026-11-23 本人「オンオフで切り替えれるように」「一時的に新規項目追加して
+    # そこで管理」「距離によるクラスターの調整や制限ポリゴン数を自由に」). Read by blender/sync.cpp;
+    # FALCON_CLUSTER_LOD in the environment still wins (test scripts).
+    falcon_cluster_lod: BoolProperty(
+        name="Clusters",
+        description="Replace the triangles of static meshes by a cut of their cluster tree, coarser "
+        "where the error is not seen on screen (fewer triangles, less memory and a faster BVH)",
+        default=False,
+    )
+    falcon_cluster_lod_pixels: FloatProperty(
+        name="Allowed Error",
+        description="Largest error of the simplified shape on screen, in pixels. Smaller keeps more "
+        "triangles",
+        min=0.05, soft_max=16.0, max=256.0, default=1.0, precision=2,
+        subtype='PIXEL',
+    )
+    falcon_cluster_lod_use_distance: BoolProperty(
+        name="Distance Limits",
+        description="Keep everything near the camera at full detail and let far things be coarser",
+        default=False,
+    )
+    falcon_cluster_lod_near: FloatProperty(
+        name="Full Detail Within",
+        description="Everything nearer than this to the camera keeps all its triangles (0 = off)",
+        min=0.0, soft_max=100.0, default=0.0,
+        subtype='DISTANCE',
+    )
+    falcon_cluster_lod_far: FloatProperty(
+        name="Coarser Beyond",
+        description="Everything farther than this from the camera may have up to the far error "
+        "(0 = off)",
+        min=0.0, soft_max=1000.0, default=0.0,
+        subtype='DISTANCE',
+    )
+    falcon_cluster_lod_far_pixels: FloatProperty(
+        name="Far Error",
+        description="Allowed error in pixels beyond the far distance",
+        min=0.05, soft_max=256.0, max=4096.0, default=32.0, precision=1,
+        subtype='PIXEL',
+    )
+    falcon_cluster_lod_use_limit: BoolProperty(
+        name="Triangle Limit",
+        description="Widen the allowed error until all meshes together fit in the triangle limit",
+        default=False,
+    )
+    falcon_cluster_lod_max_triangles: IntProperty(
+        name="Max Triangles",
+        description="Most triangles of all meshes together (each mesh counted once, instances not "
+        "counted)",
+        min=1000, soft_max=50000000, default=1000000,
+    )
+    falcon_cluster_lod_live: BoolProperty(
+        name="Viewport: Cut Again on Camera Move",
+        description="In the viewport, cut the meshes again for the new camera once it stops",
+        default=True,
+    )
+    falcon_cluster_lod_live_samples: IntProperty(
+        name="After Samples",
+        description="Samples the viewport renders after the camera stopped before cutting again",
+        min=1, soft_max=64, max=4096, default=4,
+    )
+    falcon_cluster_lod_live_move: FloatProperty(
+        name="Camera Move",
+        description="Cut again when the camera moved more than this",
+        min=0.0, soft_max=10.0, default=0.05,
+        subtype='DISTANCE',
+    )
+    falcon_cluster_lod_normal: FloatProperty(
+        name="Normal Weight",
+        description="How much the shading normal counts when simplifying (relative to the size of "
+        "each merged group). Higher keeps the reflections of smooth shiny surfaces. Rebuilds the trees",
+        min=0.0, soft_max=4.0, default=0.5,
     )
     falcon_mode: EnumProperty(
         name="Mode",
@@ -945,8 +1075,8 @@ class NeuralRenderRenderSettings(bpy.types.PropertyGroup):
         default='AUTO',
         update=_bidirectional_mode_update,
     )
-    # Automatic: while on, the fields are hidden and chosen automatically; while off, the panel is back for
-    # fine control (scene/integrator.cpp, integrator/path_trace_work_gpu.cpp).
+    # 11-15 本人「自動っていう項目を作って有効時は欄は消して自動で対応、外してる間はパネルを戻して細かくかえれる
+    # ようにしたい」(scene/integrator.cpp, integrator/path_trace_work_gpu.cpp).
     use_bidirectional_auto: BoolProperty(
         name="Automatic",
         description="Let Falcon choose the bidirectional techniques, and stop the ones that add next to "
@@ -954,7 +1084,7 @@ class NeuralRenderRenderSettings(bpy.types.PropertyGroup):
         "Off shows the techniques to choose by hand",
         default=True,
     )
-    # Simple controls for the amount and strength of photon mapping (kernel/integrator/photon_map.h).
+    # 11-15 本人「フォトンマッピングの量や強さの簡易的な調整…は項目が欲しい」(kernel/integrator/photon_map.h).
     bidirectional_photons: IntProperty(
         name="Photons",
         description="Light paths of the photon pass at the start of each frame (photon mapping, for the "
@@ -967,10 +1097,10 @@ class NeuralRenderRenderSettings(bpy.types.PropertyGroup):
         name="Strength",
         description="Multiplier on the caustics, from light tracing and from photon mapping (1 is "
         "physically correct; higher values allow stylized brightening)",
-        min=0.0, soft_max=10.0, max=1000.0,
+        min=0.0, soft_max=100.0, max=10000.0,
         default=1.0,
     )
-    # Stronger and wider caustics without more photons (kernel/integrator/photon_map.h,
+    # 11-18 本人「折り返しの量は増やすと重いから維持しつつ強度を上げて欲しい、範囲も」(kernel/integrator/photon_map.h,
     # shade_surface.h).
     bidirectional_caustic_spread: FloatProperty(
         name="Caustic Spread",
@@ -1008,20 +1138,21 @@ class NeuralRenderRenderSettings(bpy.types.PropertyGroup):
         "when objects, lights, or materials change",
         default=True,
     )
-    # Caustics Override: settings for the look rather than physics, such as clearer fold lines
-    # (kernel/integrator/photon_map.h, shade_surface.h).
+    # 11-21 本人「エクステンションはオーバーライトに変更で折り返しの見た目がはっきりするなどの見た目重視が
+    # かのうにできるようにしたい」(kernel/integrator/photon_map.h, shade_surface.h).
     use_bidirectional_extensions: BoolProperty(
         name="Override",
         description="Change the look of the caustics from photon mapping (strength, fold lines, "
-        "glow, color split), away from the physically correct result. Off keeps it physically "
-        "correct",
+        "glow, color split), away from the physically correct result. While on, the photons take "
+        "the caustics seen directly too (light tracing keeps only the volumes). Off keeps it "
+        "physically correct",
         default=False,
     )
     bidirectional_line_boost: FloatProperty(
         name="Line Boost",
         description="Brightens the caustics where the light crowds most (the fold lines and the "
         "focus), leaving the rest as it is. 0 is physically correct",
-        min=0.0, soft_max=4.0, max=16.0,
+        min=0.0, soft_max=16.0, max=64.0,
         default=0.0,
     )
     bidirectional_sharpness: FloatProperty(
@@ -1035,23 +1166,54 @@ class NeuralRenderRenderSettings(bpy.types.PropertyGroup):
         name="Glow",
         description="Adds a soft glow around the caustics, this many times their light, without "
         "blurring the fold lines. 0 is physically correct",
-        min=0.0, soft_max=2.0, max=100.0,
+        min=0.0, soft_max=20.0, max=1000.0,
         default=0.0,
     )
-    # Splitting the caustics into red, green and blue, apart from the materials' own dispersion (photon_map.h).
+    # 11-21 本人「分散(マテリアルの分散とは別)RGBでの分離する方も使えるようにしたい」(photon_map.h).
     bidirectional_dispersion: FloatProperty(
         name="Dispersion",
         description="Splits the caustics into red, green and blue through glass, apart from the "
         "dispersion of the material: blue bends more, red less. 0 is physically correct",
-        min=0.0, soft_max=1.0, max=5.0,
+        min=0.0, soft_max=5.0, max=50.0,
         default=0.0,
         subtype='FACTOR',
     )
     bidirectional_glow_radius: FloatProperty(
         name="Glow Radius",
         description="Width of the glow, in photon radii",
-        min=1.0, soft_max=32.0, max=256.0,
+        min=1.0, soft_max=128.0, max=1024.0,
         default=8.0,
+    )
+    # 11-23 本人「折り返しが多いところに分散の効果をつけれるようにもしたい（チェック項目）」(kernel/integrator/photon_map.h).
+    use_bidirectional_dispersion_folds: BoolProperty(
+        name="Folds Only",
+        description="Dispersion only where the light crowds (the fold lines and the focus), plain "
+        "light elsewhere and in the glow",
+        default=False,
+    )
+    caustics_method: EnumProperty(
+        name="Method",
+        description="How the caustics are rendered. MNEE and SMS start at the camera and need the "
+        "Shadow Caustics settings on the objects and lights; Light Tracing and Photon Mapping start "
+        "paths at the lights (bidirectional) and need no settings",
+        items=(
+            ('MNEE', "MNEE (Shadow Caustics)",
+             "Blender's deterministic Manifold Next Event Estimation (smooth refractive casters)", 0),
+            ('SMS', "SMS (Specular Manifold Sampling)",
+             "Stochastic multi-seed Specular Manifold Sampling: supports reflective + refractive "
+             "caustics, ripples/bump, glossy caustics, dispersion, and extended bounces", 1),
+            ('LIGHT_TRACING', "Light Tracing",
+             "Bidirectional: light paths connected to the camera (diffuse caustics and volume light "
+             "shafts)", 2),
+            ('PHOTON_MAPPING', "Photon Mapping",
+             "Bidirectional: photons gathered on the camera paths (caustics seen through glass or "
+             "water)", 3),
+            ('BOTH', "Light Tracing + Photon Mapping",
+             "Bidirectional: both Light Tracing and Photon Mapping", 4),
+        ),
+        get=_caustics_method_get,
+        set=_caustics_method_set,
+        update=_caustics_method_update,
     )
     caustics_unidir_mode: EnumProperty(
         name="Method",
@@ -1065,7 +1227,7 @@ class NeuralRenderRenderSettings(bpy.types.PropertyGroup):
         ),
         default='SMS',
     )
-    # MNEE and SMS each have their own detailed settings (kernel/integrator/mnee.h).
+    # 11-20 本人「MNEEとSMSは別で詳細を自由に設定できる方が良い」(kernel/integrator/mnee.h).
     # The defaults are the values the kernel had built in before.
     sms_max_iterations: IntProperty(
         name="Max Iterations",
@@ -1432,6 +1594,31 @@ class NeuralRenderRenderSettings(bpy.types.PropertyGroup):
         min=0, max=16,
     )
 
+    bake_photon_gi: BoolProperty(
+        name="Bake Photon GI",
+        description="Falcon: a bake takes its indirect light from photon mapping (a "
+        "final gather from the photons after the first bounce), which needs photon mapping on",
+        default=False,
+    )
+    bake_spatial_cache: BoolProperty(
+        name="Bake Spatial Cache",
+        description="Falcon: a bake keeps the light leaving the surfaces in world-space "
+        "cells, and the paths after the first bounce end on a cell that has enough samples",
+        default=False,
+    )
+    bake_spatial_cache_cell: FloatProperty(
+        name="Bake Spatial Cache Cell",
+        description="Size of the cells of the bake's spatial cache",
+        min=0.001, soft_max=0.5, default=0.03, subtype='DISTANCE',
+    )
+    bake_lightgroup_dir: StringProperty(
+        name="Bake Light Group Folder",
+        description="Falcon: when set, a bake also writes the light of each light group "
+        "of the view layer to <folder>/Combined_<group>.f32, so that one bake gives every group",
+        default="",
+        subtype='DIR_PATH',
+    )
+
     bake_type: EnumProperty(
         name="Bake Type",
         default='COMBINED',
@@ -1777,7 +1964,8 @@ class NeuralRenderMaterialSettings(bpy.types.PropertyGroup):
         del bpy.types.Material.cycles
 
 
-# Falcon Cycles-expansion photometric light units (like LuxCore's lumen and candela): the value is converted to Blender's Power in watts, with
+# Falcon Cycles-expansion photometric light units (11-15 本人「ネットとかで使われやすい機能」→ LuxCore の
+# 「物理的な光の単位(ルーメン・カンデラ)」): the value is converted to Blender's Power in watts, with
 # Blender's convention of an ideal source of 683 lm/W, and written to light.energy (the C++ side reads
 # only that). A spot light's power is the one of the point light its cone cuts.
 LUMINOUS_EFFICACY = 683.0

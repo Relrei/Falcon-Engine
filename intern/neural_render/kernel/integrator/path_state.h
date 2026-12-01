@@ -66,6 +66,10 @@ ccl_device_inline void path_state_init_integrator(KernelGlobals kg,
   INTEGRATOR_STATE_WRITE(state, path, continuation_probability) = 1.0f;
   INTEGRATOR_STATE_WRITE(state, path, throughput) = throughput;
   INTEGRATOR_STATE_WRITE(state, path, optical_depth) = 0.0f;
+  /* Falcon cycles-cluster: no surface cache vertex yet. */
+  if (kernel_data.integrator.falcon_sc) {
+    INTEGRATOR_STATE_WRITE(state, path, falcon_sc_slot) = -1;
+  }
 #if defined(__PATH_GUIDING__)
   if ((kernel_data.kernel_features & KERNEL_FEATURE_PATH_GUIDING)) {
     INTEGRATOR_STATE_WRITE(state, path, unguided_throughput) = 1.0f;

@@ -2,8 +2,8 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-# Falcon Cycles-expansion Light Mixer (like LuxCore's light groups: change the brightness and color of
-# lights after rendering): a gain and a color for each light group of the view layer, applied
+# Falcon Cycles-expansion Light Mixer (11-15 本人「ネットとかで使われやすい機能」→ LuxCore の「ライトグループで、
+# 描いた後に光の明るさや色を変える」): a gain and a color for each light group of the view layer, applied
 # in the compositor without rendering again:
 #
 #   image = Combined + sum over the groups (color * gain - 1) * Combined_<group>

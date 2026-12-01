@@ -85,7 +85,13 @@ DeviceScene::DeviceScene(Device *device)
                                       "image_texture_tile_access_state",
                                       MEM_GLOBAL,
                                       MEM_FLAG_PER_DEVICE | MEM_FLAG_NO_HOST_FALLBACK),
-      image_texture_udims(device, "image_texture_udims", MEM_GLOBAL)
+      image_texture_udims(device, "image_texture_udims", MEM_GLOBAL),
+      falcon_cluster_heat(device, "falcon_cluster_heat", MEM_GLOBAL),
+      falcon_view(device, "falcon_view", MEM_GLOBAL),
+      falcon_cluster_caustic(device, "falcon_cluster_caustic", MEM_GLOBAL),
+      falcon_sc_key(device, "falcon_sc_key", MEM_GLOBAL),
+      falcon_sc_data(device, "falcon_sc_data", MEM_GLOBAL),
+      falcon_sc_coarse(device, "falcon_sc_coarse", MEM_GLOBAL)
 {
   memset((void *)&data, 0, sizeof(data));
 }

@@ -88,9 +88,12 @@ CCL_NAMESPACE_BEGIN
 /* Falcon Cycles-expansion: the bidirectional techniques or the Neural Rendering glass samples are
  * on, so light paths can reach the shader ray-tracing kernel. OptiX then loads the shader
  * ray-tracing module with them (kernel_shader_raytrace_bidir.cu); without them it loads the
- * smaller one, which compiles in much less time the first time (15.4 MB -> 10.0 MB of
+ * smaller one, which compiles in much less time the first time (11-21: 15.4 MB -> 10.0 MB of
  * PTX). */
 #define KERNEL_FEATURE_NR_BIDIR (1ULL << 33ULL)
+/* Falcon cycles-cluster: surface cache state (FALCON_SURFACE_CACHE). Bit 33 is
+ * KERNEL_FEATURE_NR_BIDIR in Cycles-expansion. */
+#define KERNEL_FEATURE_FALCON_SURFACE_CACHE (1ULL << 34ULL)
 
 /* Shader node feature mask, to specialize shader evaluation for kernels. */
 

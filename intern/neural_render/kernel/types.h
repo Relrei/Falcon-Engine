@@ -337,6 +337,20 @@ enum PathRayFlag : uint32_t {
 #define NR_BIDIR_PHOTON_PASS_FLAG 512
 /* In KernelIntegrator::bidirectional_pad1: keep the photon map across camera-only moves. */
 #define NR_BIDIR_PHOTON_CACHE_FLAG 1024
+/* In KernelIntegrator::bidirectional_pad1: Caustics Override is on with photon mapping, so the
+ * photons take the caustics on the first hit too, and light tracing only the volumes (11-23 本人
+ * 「オーバーライド中はフォトンへ」: the Override items are photon gathers). */
+#define NR_BIDIR_PHOTONS_FIRST_HIT_FLAG 2048
+/* In KernelIntegrator::bidirectional_pad1: Caustics Override Dispersion only where the photons crowd
+ * (the fold lines), plain light elsewhere (11-23 本人「折り返しが多いところに分散の効果」). */
+#define NR_BIDIR_DISPERSION_FOLDS_FLAG 4096
+/* In KernelIntegrator::bidirectional_pad1: a bake gathers its indirect light from the photons
+ * (scene.cycles.bake_photon_gi, 11-24 本人「SPPM のように反映縮めていく」「カーネル追加して専用で
+ * つけ足して双方向とかの機能を利用できるように」). The photon pass stores a photon at every nearly
+ * diffuse vertex of its light paths (which go on past them), and a bake path, after its first
+ * bounce, takes the light at its first nearly diffuse vertex from the photons there and stops (a
+ * final gather). The caustic photon mapping is off meanwhile. */
+#define NR_BIDIR_BAKE_GI_FLAG 8192
 
 /* IntegratorState path.nr_chain bits (camera paths): a bounce that was not nearly specular happened
  * (the first such vertex is where the caustics are taken: light tracing on the first hit, photon

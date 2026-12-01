@@ -12,6 +12,8 @@
 #include "kernel/integrator/path_state.h"
 
 #include "kernel/integrator/state_util.h"
+
+#include "kernel/integrator/falcon_heat_light.h" /* Falcon cycles-cluster. */
 #include "kernel/sample/pattern.h"
 
 CCL_NAMESPACE_BEGIN
@@ -111,6 +113,15 @@ ccl_device bool integrator_init_from_camera(KernelGlobals kg,
           kg, state, render_buffer, DEVICE_KERNEL_INTEGRATOR_INIT_FROM_CAMERA);
     }
     return true;
+  }
+
+  /* Falcon cycles-cluster: while counting hits with rays from the lights, odd samples start
+   * from a light instead (falcon_heat_light.h). */
+  if (falcon_heat_is_light_sample(kg, sample)) {
+    falcon_heat_light_ray(kg, rng_pixel, sample, &ray);
+    INTEGRATOR_STATE_WRITE(state, path, falcon_last_prim) = PRIM_NONE;
+    INTEGRATOR_STATE_WRITE(state, path, falcon_caster0) = PRIM_NONE;
+    INTEGRATOR_STATE_WRITE(state, path, falcon_caster1) = PRIM_NONE;
   }
 
   /* Write camera ray to state. */

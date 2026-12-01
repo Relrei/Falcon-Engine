@@ -70,6 +70,11 @@ class Mesh : public Geometry {
     return tri;
   }
 
+  /* Falcon cycles-cluster: the tree cluster of each triangle after the cluster LOD cut
+   * (scene/falcon_cluster_lod.cpp), so the OptiX device can build one CLAS per cluster. Only valid
+   * while its size equals num_triangles(); not a socket, so a new sync does not clear it. */
+  vector<uint32_t> falcon_tri_cluster;
+
   size_t num_triangles() const
   {
     return triangles.size() / 3;

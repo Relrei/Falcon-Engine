@@ -18,6 +18,7 @@
 
 #include "integrator/pass_accessor_cpu.h"
 #include "integrator/path_trace_display.h"
+#include "integrator/photon_export.h"
 
 #include "scene/scene.h"
 #include "session/buffers.h"
@@ -26,6 +27,9 @@
 #include "util/time.h"
 
 CCL_NAMESPACE_BEGIN
+
+/* Bake photon GI: the photons a gather takes (radius of the photon pass). */
+#define NR_PHOTON_GI_GATHER_K 128.0f
 
 static constexpr int NR_PHOTON_AUTO_MIN_COUNT = 2048;
 
@@ -738,9 +742,21 @@ bool PathTraceWorkCPU::render_photons(const int sample_offset, const int progres
     }
     if (progressive_pass > 0) {
       const float base_r = device_scene_->nr_photon_base_radius;
-      const float min_r = max(base_r * 0.15f, 0.003f);
-      radius = max(base_r * powf(0.96f, float(progressive_pass)), min_r);
+      const float min_r = max(base_r * 0.05f, 0.001f);
+      radius = max(base_r * powf(0.92f, float(progressive_pass)), min_r);
     }
+    /* Bake photon GI: the photons lie on every surface, so the area is the one of the box's
+     * six sides, a gather takes about NR_PHOTON_GI_GATHER_K of them, and the radius shrinks only
+     * to half (each pass sends new photons; the passes average). */
+    if (kintegrator.bidirectional_pad1 & NR_BIDIR_BAKE_GI_FLAG) {
+      const float sides = 2.0f * (extents[0] * extents[1] + extents[1] * extents[2] +
+                                  extents[0] * extents[2]);
+      const float gi_radius = min(sqrtf(NR_PHOTON_GI_GATHER_K * max(sides, 1e-8f) /
+                                        (M_PI_F * float(count))),
+                                  0.02f * sqrtf(diag2));
+      radius = max(gi_radius * max(powf(0.95f, float(progressive_pass)), 0.25f), 1e-4f);
+    }
+    kintegrator.nr_caustic_pad1 = clamp(64.0f * sqr(radius / density_radius), 2.0f, 64.0f);
   }
 
   device_vector<uint> &cells = device_scene_->nr_photon_cells;
@@ -777,6 +793,16 @@ bool PathTraceWorkCPU::render_photons(const int sample_offset, const int progres
                                         0.0f;
   device_->const_copy_to("data", &device_scene_->data, sizeof(device_scene_->data));
   device_scene_->nr_photon_built_version = device_scene_->nr_photon_scene_version;
+
+  {
+    std::string export_path;
+    bool export_append = false;
+    if (count > 0 && falcon_photon_export_enabled(export_path, export_append)) {
+      const bool is_bake_gi = (kintegrator.bidirectional_pad1 & NR_BIDIR_BAKE_GI_FLAG) != 0;
+      falcon_photon_export_write(
+          export_path, export_append, photons.data(), count, found, paths, radius, is_bake_gi);
+    }
+  }
 
   LOG_INFO << "Cycles-expansion (CPU): photon mapping (pass " << progressive_pass << "), " << count
            << " photons from " << paths << " light paths (" << rounds << " rounds), radius "

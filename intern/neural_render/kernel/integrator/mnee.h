@@ -436,7 +436,7 @@ ccl_device_inline bool mnee_newton_solver(KernelGlobals kg,
   bool reduce_stepsize = false;
   bool resolve_constraint = true;
   /* Falcon Cycles-expansion: the iterations and the threshold from the render's Caustics panel
-   * (MNEE and SMS each have their own settings). */
+   * (11-20 本人「MNEEとSMSは別で詳細を自由に設定できる方が良い」). */
   const bool use_sms_solver = (kernel_data.integrator.use_sms_caustics != 0);
   const int max_iterations = use_sms_solver ? kernel_data.integrator.sms_max_iterations :
                                               kernel_data.integrator.mnee_max_iterations;

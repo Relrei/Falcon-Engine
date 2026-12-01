@@ -21,7 +21,8 @@ BVHOptiX::BVHOptiX(const BVHParams &params_,
       as_data(make_unique<device_only_memory<char>>(
           device, params.top_level ? "optix tlas" : "optix blas", false)),
       motion_transform_data(
-          make_unique<device_only_memory<char>>(device, "optix motion transform", false))
+          make_unique<device_only_memory<char>>(device, "optix motion transform", false)),
+      clas_data(make_unique<device_only_memory<char>>(device, "optix clas", false))
 {
 }
 
