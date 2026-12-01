@@ -18,7 +18,6 @@
 
 #include "integrator/pass_accessor_cpu.h"
 #include "integrator/path_trace_display.h"
-#include "integrator/photon_export.h"
 
 #include "scene/scene.h"
 #include "session/buffers.h"
@@ -793,16 +792,6 @@ bool PathTraceWorkCPU::render_photons(const int sample_offset, const int progres
                                         0.0f;
   device_->const_copy_to("data", &device_scene_->data, sizeof(device_scene_->data));
   device_scene_->nr_photon_built_version = device_scene_->nr_photon_scene_version;
-
-  {
-    std::string export_path;
-    bool export_append = false;
-    if (count > 0 && falcon_photon_export_enabled(export_path, export_append)) {
-      const bool is_bake_gi = (kintegrator.bidirectional_pad1 & NR_BIDIR_BAKE_GI_FLAG) != 0;
-      falcon_photon_export_write(
-          export_path, export_append, photons.data(), count, found, paths, radius, is_bake_gi);
-    }
-  }
 
   LOG_INFO << "Cycles-expansion (CPU): photon mapping (pass " << progressive_pass << "), " << count
            << " photons from " << paths << " light paths (" << rounds << " rounds), radius "
