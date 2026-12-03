@@ -9,7 +9,7 @@ I had not planned to release it at first, but when DLSS Ray Reconstruction came 
 
 ## Overview
 
-This custom build is meant to be started through a launcher. It also starts without one, of course, but the launcher has some features of its own, and I made it because I think using the two together makes things more comfortable.
+You can start this custom build directly and use it as it is. I am also making a dedicated launcher (Falcon Launcher), but it is still in development and not yet ready for practical use.
 
 ## What Falcon Engine has now
 
@@ -33,10 +33,10 @@ Planned additions:
 There is much more, but these are the parts that are more or less decided at a rough level.
 Please understand that development may stop suddenly for financial reasons.
 
-Add-ons that I make myself will also become installable through the launcher:
+In the future, I would also like add-ons that I make myself to be installable through the launcher:
 
 - Real camera play
-- Render scheduling through the launcher
+- Render scheduling through the launcher (in development)
 - Data export to the Godot engine (undecided)
 
 ## Relation to the official Blender, and reporting bugs
@@ -46,7 +46,7 @@ Some data also has to be downloaded and put in place by you, because of its lice
 
 ## Building and usage
 
-- Launcher (Falcon Launcher): https://github.com/Relrei/Falcon-Launcher
+- Launcher (Falcon Launcher, in development): https://github.com/Relrei/Falcon-Launcher
 - How to build (what you need, and the NVIDIA pages to get it from): [docs/BUILD.md](docs/BUILD.md)
 - Features and usage: [docs/USAGE.md](docs/USAGE.md)
 - README of the original Blender: [README.blender.md](README.blender.md)
