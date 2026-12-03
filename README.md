@@ -17,6 +17,38 @@
 
 前述の通り Linux で開発している都合上、どうしても Linux が優先になります。Windows・macOS も順次進めていく予定です（ストレージが足りずなかなか進められない状況です）。
 
+## 参考画像
+
+開発中のビルド（2026年11月）で、自作の場面をレンダリングしたものです。左右に分かれた画像は、左がパストレーシング、右が Cycles-expansion の双方向で、どちらも 60 秒です。
+
+**ガラスの球とグラスの集光**
+
+![ガラスの球とグラスの集光](docs/images/caustics-glass.jpg)
+
+**水面の集光**
+
+![水面の集光](docs/images/caustics-water.jpg)
+
+**指輪の集光**
+
+![指輪の集光](docs/images/caustics-ring.jpg)
+
+**中央の光とガラスの形**
+
+![中央の光とガラスの形](docs/images/caustics-center-light.jpg)
+
+**窓辺の色つきの瓶**
+
+![窓辺の色つきの瓶](docs/images/caustics-window.jpg)
+
+**プリズムの分光**
+
+![プリズムの分光](docs/images/dispersion-prism.jpg)
+
+**Caustics の Override（Glow 1・半径 8。見た目を足した設定で、物理そのままではありません）**
+
+![Caustics の Override（Glow 1・半径 8。見た目を足した設定で、物理そのままではありません）](docs/images/override-glow.jpg)
+
 ## 今後の追加予定
 
 今後追加予定の機能は以下の通りです。

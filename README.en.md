@@ -19,6 +19,38 @@ You can start this custom build directly and use it as it is. I am also making a
 
 As said above, I develop on Linux, so Linux inevitably comes first. I will work on Windows and macOS step by step (I am short on storage, so it is slow going).
 
+## Sample images
+
+Rendered from my own test scenes with development builds (November 2026). In the split images, the left side is path tracing and the right side is Cycles-expansion bidirectional, 60 seconds each.
+
+**Caustics from glass spheres and a drinking glass**
+
+![Caustics from glass spheres and a drinking glass](docs/images/caustics-glass.jpg)
+
+**Caustics under a water surface**
+
+![Caustics under a water surface](docs/images/caustics-water.jpg)
+
+**Caustics inside a ring**
+
+![Caustics inside a ring](docs/images/caustics-ring.jpg)
+
+**Central light and glass shapes**
+
+![Central light and glass shapes](docs/images/caustics-center-light.jpg)
+
+**Colored bottles by a window**
+
+![Colored bottles by a window](docs/images/caustics-window.jpg)
+
+**Dispersion through a prism**
+
+![Dispersion through a prism](docs/images/dispersion-prism.jpg)
+
+**Caustics Override (Glow 1, radius 8; an artistic setting, not physically accurate)**
+
+![Caustics Override (Glow 1, radius 8; an artistic setting, not physically accurate)](docs/images/override-glow.jpg)
+
 ## Planned
 
 Planned additions:
