@@ -65,6 +65,12 @@ The files:
 - `build_files/build_environment/linux/falcon_rocky8_build.sh`
 - `build_files/build_environment/linux/falcon_rocky8.Dockerfile`
 
+## Files written for Falcon Engine that stay under Apache License 2.0
+
+Parts of these files follow the Cycles code closely.
+
+- `intern/neural_render/kernel/integrator/light_path_start.h`
+
 ## NVIDIA components
 
 - The CUDA Toolkit, the OptiX SDK and the DLSS SDK / runtime are **not included** in this repository.
