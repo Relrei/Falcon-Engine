@@ -88,3 +88,12 @@ CUDA, OptiX and DLSS are made by NVIDIA and are not in this repository. Get them
 
 NVIDIA, DLSS, OptiX and CUDA are trademarks of NVIDIA Corporation. Blender is a trademark of the Blender Foundation.
 This build is not affiliated with, nor endorsed by, NVIDIA or the Blender Foundation.
+
+## License
+
+Falcon Engine as a whole is licensed under the [GNU GPL Version 3](doc/license/GPL3-license.txt), the same as Blender.
+Files newly written for Falcon Engine are under the zlib License (listed in [NOTICE.md](NOTICE.md)): free to use, but you must not claim that you wrote the original, and altered versions must be marked as such. Changes made to files of Blender and Cycles stay under the license of the original file.
+Other individual files may have a different but compatible license (the parts derived from Cycles are mostly Apache License 2.0). See the `SPDX-License-Identifier` line at the top of each file.
+Details are in [NOTICE.md](NOTICE.md).
+
+A request (not a condition of the license): if you use this code, or build on it with AI or other tools, please credit "Falcon Engine (Relrei)" with a link to this repository.

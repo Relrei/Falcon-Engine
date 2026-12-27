@@ -1,6 +1,6 @@
 /* SPDX-FileCopyrightText: 2026 Falcon Engine
  *
- * SPDX-License-Identifier: Apache-2.0 */
+ * SPDX-License-Identifier: Zlib */
 
 /* Falcon cycles-cluster: surface cache (FALCON_SURFACE_CACHE, 2026-11-16 本人「LOD外はレベルを
  * 最大にして低ポリにしてサーフェイスキャッシュを使ってサポート」「サーフェイスキャッシュはコードだけ

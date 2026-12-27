@@ -1,6 +1,6 @@
 /* SPDX-FileCopyrightText: 2026 Falcon Engine
  *
- * SPDX-License-Identifier: Apache-2.0 */
+ * SPDX-License-Identifier: Zlib */
 
 /* Falcon Cycles-expansion: the framework for bidirectional light transport.
  *

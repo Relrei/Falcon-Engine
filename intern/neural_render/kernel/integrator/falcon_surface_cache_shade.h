@@ -1,6 +1,6 @@
 /* SPDX-FileCopyrightText: 2026 Falcon Engine
  *
- * SPDX-License-Identifier: Apache-2.0 */
+ * SPDX-License-Identifier: Zlib */
 
 /* Falcon cycles-cluster: surface cache lookup and store at a surface vertex
  * (film/falcon_surface_cache.h). */

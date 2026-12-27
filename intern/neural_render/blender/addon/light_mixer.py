@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 Falcon Engine
 #
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: Zlib
 
 # Falcon Cycles-expansion Light Mixer (11-15 本人「ネットとかで使われやすい機能」→ LuxCore の「ライトグループで、
 # 描いた後に光の明るさや色を変える」): a gain and a color for each light group of the view layer, applied

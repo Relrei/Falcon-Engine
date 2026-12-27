@@ -1,6 +1,6 @@
 /* SPDX-FileCopyrightText: 2026 Falcon
  *
- * SPDX-License-Identifier: GPL-2.0-or-later
+ * SPDX-License-Identifier: Zlib
  *
  * Falcon cycles-cluster: render passes to look at the clusters, the ray hits and the cost of the
  * rays (2026-11-13 本人「くらすたーを可視化したり、光線とBVHの動きを見れる描画モードが欲しい」

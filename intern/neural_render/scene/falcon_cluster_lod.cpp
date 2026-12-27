@@ -1,6 +1,6 @@
 /* SPDX-FileCopyrightText: 2026 Falcon
  *
- * SPDX-License-Identifier: GPL-2.0-or-later */
+ * SPDX-License-Identifier: Zlib */
 
 #include "scene/falcon_cluster_lod.h"
 

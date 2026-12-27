@@ -1,4 +1,7 @@
 #!/bin/bash
+# SPDX-FileCopyrightText: 2026 Falcon Engine
+#
+# SPDX-License-Identifier: Zlib
 # Falcon Engine: build the Linux release in the Rocky Linux 8 image (falcon_rocky8.Dockerfile), so it
 # runs on the Linux distributions the official Blender runs on (glibc 2.28 and newer).
 # The release options of Blender (blender_release.cmake), NVIDIA only: CUDA kernels for RTX 20 to 50

@@ -87,6 +87,15 @@ CUDA・OptiX・DLSS は NVIDIA の著作物であり、このリポジトリに�
 NVIDIA・DLSS・OptiX・CUDA は NVIDIA Corporation の商標です。Blender は Blender Foundation の商標です。
 このビルドは NVIDIA および Blender Foundation とは関係がなく、両者が推奨・支援しているものでもありません。
 
+## ライセンス
+
+Falcon Engine 全体のライセンスは、Blender と同じ [GNU GPL Version 3](doc/license/GPL3-license.txt) です。
+Falcon Engine のために新しく書いたファイルは zlib License です（一覧は [NOTICE.md](NOTICE.md)）。自由に使えますが、自分が書いた物だと偽ることと、改変した物を元の物のように見せることは禁止されています。Blender や Cycles のファイルを変更した部分は、元のファイルのライセンスのままです。
+そのほかのファイルにも、GPL と両立する別のライセンス（Cycles 由来の部分は主に Apache License 2.0）が付いている物があります。各ファイルの先頭の `SPDX-License-Identifier` を参照してください。
+詳しくは [NOTICE.md](NOTICE.md) を参照してください。
+
+お願い（ライセンスの条件ではありません）: コードを使う時や、AI などで元にして作る時は、「Falcon Engine（Relrei）」の名前とこのリポジトリへのリンクを載せていただけるとうれしいです。
+
 ## 更新履歴
 
 各バージョンの詳細は [Releases](../../releases) を参照してください。

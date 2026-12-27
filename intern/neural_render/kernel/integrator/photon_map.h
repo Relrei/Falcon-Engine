@@ -1,6 +1,6 @@
 /* SPDX-FileCopyrightText: 2026 Falcon Engine
  *
- * SPDX-License-Identifier: Apache-2.0
+ * SPDX-License-Identifier: Zlib
  *
  * Falcon Cycles-expansion photon mapping for caustics (11-15 本人「1~3を入れてみて実際に機能するか
  * 見てみたい」, LuxCore's PhotonGI caustic cache as the model; written for the Cycles kernel).

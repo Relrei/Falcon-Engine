@@ -1,6 +1,6 @@
 /* SPDX-FileCopyrightText: 2026 Falcon
  *
- * SPDX-License-Identifier: GPL-2.0-or-later
+ * SPDX-License-Identifier: Zlib
  *
  * Falcon cycles-cluster: software clusters (2026-11-12 本人「ソフトウェアクラスター感じかな」
  * 「cycles-cluster 枝に足す」).

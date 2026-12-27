@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 Falcon Engine
 #
-# SPDX-License-Identifier: GPL-2.0-or-later
+# SPDX-License-Identifier: Zlib
 
 # Falcon: import add-ons, extensions and preferences from other Blender installations on this computer.
 #

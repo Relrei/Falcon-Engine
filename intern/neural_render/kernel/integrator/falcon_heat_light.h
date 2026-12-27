@@ -1,6 +1,6 @@
 /* SPDX-FileCopyrightText: 2026 Falcon
  *
- * SPDX-License-Identifier: Apache-2.0
+ * SPDX-License-Identifier: Zlib
  *
  * Falcon cycles-cluster: rays from the lights for the hit counts (2026-11-12 本人「双方向を
  * 認識できるようにcyclesカスタムできる？」「進めて」).

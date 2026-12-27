@@ -1,6 +1,6 @@
 /* SPDX-FileCopyrightText: 2026 Relrei
  *
- * SPDX-License-Identifier: Apache-2.0 */
+ * SPDX-License-Identifier: Zlib */
 
 /* Falcon: the NGX entry points the DLSS denoiser calls, resolved at run time from the NGX core
  * that ships with the NVIDIA driver (`libnvidia-ngx.so.1` / `_nvngx.dll`), instead of linking

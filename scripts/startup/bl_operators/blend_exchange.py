@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 Falcon Engine
 #
-# SPDX-License-Identifier: GPL-2.0-or-later
+# SPDX-License-Identifier: Zlib
 
 # Falcon 1.0: exchanging .blend files with the official Blender.
 #
