@@ -1,4 +1,4 @@
-# Falcon Engine v0.7.3
+# Falcon Engine v0.7.4
 
 これは半年前（2026年5月ごろ）に GTR（車）のシーンのレンダリングで40時間かかったことをきっかけに、レンダリングをどうにか速くできないかと個人的に開発を始めました。
 本ビルドは今のところ Linux を優先して開発を進めており、順次 Windows にも対応する予定です。一部機能は NVIDIA 専用ですが、macOS も対応する予定はあるものの、当分先になると思います…。
@@ -102,6 +102,7 @@ Falcon Engine のために新しく書いたファイルは zlib License です�
 
 | バージョン | 公開日 | ベース | 主な変更点 |
 |---|---|---|---|
+| [v0.7.4](../../releases/tag/Falcon-Engine-v0.7.4) | 2026-12-28 | Blender 5.3.0 | ライセンスの修正。[NOTICE.md](NOTICE.md) を追加し、Falcon で新しく書いたファイルを zlib License に変更（全体は GPLv3 のまま）。機能の変更はありません |
 | [v0.7.3](../../releases/tag/Falcon-Engine-v0.7.3) | 2026-12-01 | Blender 5.3.0 | Caustics の手法を Method 1 つに統合（Bidirectional のチェック・Mode・Automatic を廃止）、双方向と MNEE・SMS・Fast Caustics の二重計算の修正、Override の改善、焼き（Bake）の拡張（空間キャッシュ・光子の地図・ライトグループ）、最終レンダーの途中表示とフレーム数の表示、クラスター LOD（試験的・デフォルトオフ） |
 | [v0.7.2](../../releases/tag/Falcon-Engine-v0.7.2) | 2026-11-21 | Blender 5.3.0 | Caustics パネルの整理（Device・Method・Mode）、Override（フォトンマッピングの見た目調整と RGB 分散）、Fast Caustics と専用マテリアルノード、SMS、GPU のフォトンマッピング修正、DLSS の Model 選択、アニメーション最終レンダーで DLSS の履歴を引き継ぐように修正 |
 | [v0.7.1](../../releases/tag/Falcon-Engine-v0.7.1) | 2026-11-18 | Blender 5.3.0 | 双方向パストレーシングの Automatic で、コースティクスの無いシーンでも遅くなっていた不具合を修正 |

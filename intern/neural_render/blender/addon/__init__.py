@@ -7,8 +7,8 @@ from __future__ import annotations
 bl_info = {
     "name": "Cycles-expansion",
     "author": "",
-    # Falcon Engine 0.7.3 (after the demo v0.5 and v0.6)
-    "version": (0, 7, 3),
+    # Falcon Engine 0.7.4 (after the demo v0.5 and v0.6)
+    "version": (0, 7, 4),
     "blender": (2, 80, 0),
     "description": "Neural Render renderer integration",
     "warning": "",
