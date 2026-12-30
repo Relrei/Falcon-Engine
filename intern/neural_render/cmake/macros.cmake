@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: 2011-2022 Blender Foundation
 #
 # SPDX-License-Identifier: Apache-2.0
+# Modified for Falcon Engine by Relrei, 2026.
 
 function(nr_set_solution_folder target)
   if(IDE_GROUP_PROJECTS_IN_FOLDERS)

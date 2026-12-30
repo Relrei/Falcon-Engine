@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: 2015-2023 Blender Authors
 #
 # SPDX-License-Identifier: GPL-2.0-or-later
+# Modified for Falcon Engine by Relrei, 2026.
 
 # Populate a template file (POT format currently) from Blender RNA/py/C data.
 # Note: This script is meant to be used from inside Blender!

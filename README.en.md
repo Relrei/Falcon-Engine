@@ -92,7 +92,7 @@ This build is not affiliated with, nor endorsed by, NVIDIA or the Blender Founda
 ## License
 
 Falcon Engine as a whole is licensed under the [GNU GPL Version 3](doc/license/GPL3-license.txt), the same as Blender.
-Files newly written for Falcon Engine are under the zlib License (listed in [NOTICE.md](NOTICE.md)): free to use, but you must not claim that you wrote the original, and altered versions must be marked as such. Changes made to files of Blender and Cycles stay under the license of the original file.
+Files newly written for Falcon Engine are under the Apache License 2.0 (listed in [NOTICE.md](NOTICE.md)): free to use, but when you distribute them, keep the copyright notices, include the license text, and state in the files you change that you changed them. Changes made to files of Blender and Cycles stay under the license of the original file.
 Other individual files may have a different but compatible license (the parts derived from Cycles are mostly Apache License 2.0). See the `SPDX-License-Identifier` line at the top of each file.
 Details are in [NOTICE.md](NOTICE.md).
 

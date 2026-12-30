@@ -1,6 +1,6 @@
-# SPDX-FileCopyrightText: 2026 Falcon Engine
+# SPDX-FileCopyrightText: 2026 Relrei
 #
-# SPDX-License-Identifier: Zlib
+# SPDX-License-Identifier: Apache-2.0
 
 # Falcon: Preferences > Falcon. What this build does differently from the official Blender, and the
 # settings that belong to Falcon.

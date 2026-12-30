@@ -1,6 +1,8 @@
 /* SPDX-FileCopyrightText: 2026 Blender Authors
  *
- * SPDX-License-Identifier: Apache-2.0 */
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * Modified for Falcon Engine by Relrei, 2026. */
 
 #include "util/implicit_sharing.h"
 

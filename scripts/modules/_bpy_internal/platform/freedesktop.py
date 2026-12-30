@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: 2017-2023 Blender Authors
 #
 # SPDX-License-Identifier: GPL-2.0-or-later
+# Modified for Falcon Engine by Relrei, 2026.
 
 # TODO: file-type icons are currently not setup.
 # Currently `xdg-icon-resource` doesn't support SVG's, so we would need to generate PNG's.

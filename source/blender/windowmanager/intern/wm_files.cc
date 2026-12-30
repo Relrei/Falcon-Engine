@@ -1,6 +1,8 @@
 /* SPDX-FileCopyrightText: 2001-2002 NaN Holding BV. All rights reserved.
  *
- * SPDX-License-Identifier: GPL-2.0-or-later */
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ *
+ * Modified for Falcon Engine by Relrei, 2026. */
 
 /** \file
  * \ingroup wm

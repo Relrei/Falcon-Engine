@@ -1,6 +1,7 @@
-/* SPDX-FileCopyrightText: 2026 Falcon Engine
+/* SPDX-FileCopyrightText: 2011-2022 Blender Foundation
+ * SPDX-FileCopyrightText: 2026 Relrei
  *
- * SPDX-License-Identifier: Zlib */
+ * SPDX-License-Identifier: Apache-2.0 */
 
 /* Falcon cycles-cluster: surface cache lookup and store at a surface vertex
  * (film/falcon_surface_cache.h). */

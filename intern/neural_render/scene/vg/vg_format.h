@@ -1,5 +1,5 @@
-// SPDX-FileCopyrightText: 2026 Falcon Engine
-// SPDX-License-Identifier: Zlib
+// SPDX-FileCopyrightText: 2026 Relrei
+// SPDX-License-Identifier: Apache-2.0
 // (Falcon cycles-cluster: the cluster tree builder of the virtual-geometry project, used in place of an outside path.)
 // 仮想ジオメトリの前処理の結果(クラスタの LOD の木)の形。
 // どの段のクラスタも、同じ頂点の配列を指す(減らしは元の頂点の上で辺を潰すだけなので)。

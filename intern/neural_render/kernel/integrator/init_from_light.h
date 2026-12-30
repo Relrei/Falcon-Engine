@@ -1,6 +1,6 @@
-/* SPDX-FileCopyrightText: 2026 Falcon Engine
+/* SPDX-FileCopyrightText: 2026 Relrei
  *
- * SPDX-License-Identifier: Zlib
+ * SPDX-License-Identifier: Apache-2.0
  *
  * Falcon Cycles-expansion: bidirectional light tracing, the paths that start at the lights
  * (11-14 本人「双方向は作って使えるようにしたい」「参考にしてかこう」).

@@ -1,5 +1,5 @@
-// SPDX-FileCopyrightText: 2026 Falcon Engine
-// SPDX-License-Identifier: Zlib
+// SPDX-FileCopyrightText: 2026 Relrei
+// SPDX-License-Identifier: Apache-2.0
 // (Falcon cycles-cluster: the cluster tree builder of the virtual-geometry project, used in place of an outside path.)
 // クラスタの LOD の木(DAG)を作る。
 // 段 0: メッシュを 128 三角形ほどのクラスタに分ける。

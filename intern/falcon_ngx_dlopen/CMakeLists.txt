@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 Relrei
 #
-# SPDX-License-Identifier: Zlib
+# SPDX-License-Identifier: Apache-2.0
 
 # Falcon v5: the NGX entry points of the DLSS denoisers, resolved at run time from the NVIDIA
 # driver (libnvidia-ngx.so.1 / _nvngx.dll) instead of linking the SDK's static stub

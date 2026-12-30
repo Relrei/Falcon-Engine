@@ -1,6 +1,8 @@
 /* SPDX-FileCopyrightText: 2019-2022 Blender Foundation
  *
- * SPDX-License-Identifier: Apache-2.0 */
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * Modified for Falcon Engine by Relrei, 2026. */
 
 #include "blender/viewport.h"
 #include "blender/util.h"

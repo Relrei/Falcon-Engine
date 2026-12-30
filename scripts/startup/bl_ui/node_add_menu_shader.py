@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: 2022-2023 Blender Authors
 #
 # SPDX-License-Identifier: GPL-2.0-or-later
+# Modified for Falcon Engine by Relrei, 2026.
 
 from bl_ui import node_add_menu
 from bpy.app.translations import (

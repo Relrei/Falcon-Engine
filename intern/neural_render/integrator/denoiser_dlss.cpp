@@ -1,7 +1,9 @@
 /* SPDX-FileCopyrightText: 2025 NVIDIA Corporation
  * SPDX-FileCopyrightText: 2011-2022 Blender Foundation
  *
- * SPDX-License-Identifier: Apache-2.0 */
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * Modified for Falcon Engine by Relrei, 2026. */
 
 #ifdef WITH_DLSS
 

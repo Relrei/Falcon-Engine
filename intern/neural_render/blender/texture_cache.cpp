@@ -1,6 +1,8 @@
 /* SPDX-FileCopyrightText: 2011-2026 Blender Foundation
  *
- * SPDX-License-Identifier: Apache-2.0 */
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * Modified for Falcon Engine by Relrei, 2026. */
 
 #include "DNA_image_types.h"
 

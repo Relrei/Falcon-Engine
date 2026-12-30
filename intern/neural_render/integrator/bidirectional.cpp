@@ -1,6 +1,6 @@
-/* SPDX-FileCopyrightText: 2026 Falcon Engine
+/* SPDX-FileCopyrightText: 2026 Relrei
  *
- * SPDX-License-Identifier: Zlib */
+ * SPDX-License-Identifier: Apache-2.0 */
 
 #include "integrator/bidirectional.h"
 

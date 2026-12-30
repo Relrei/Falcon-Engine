@@ -90,7 +90,7 @@ NVIDIA・DLSS・OptiX・CUDA は NVIDIA Corporation の商標です。Blender �
 ## ライセンス
 
 Falcon Engine 全体のライセンスは、Blender と同じ [GNU GPL Version 3](doc/license/GPL3-license.txt) です。
-Falcon Engine のために新しく書いたファイルは zlib License です（一覧は [NOTICE.md](NOTICE.md)）。自由に使えますが、自分が書いた物だと偽ることと、改変した物を元の物のように見せることは禁止されています。Blender や Cycles のファイルを変更した部分は、元のファイルのライセンスのままです。
+Falcon Engine のために新しく書いたファイルは Apache License 2.0 です（一覧は [NOTICE.md](NOTICE.md)）。自由に使えますが、配布する時は著作権の表記とライセンス文を残し、変更したファイルには変更したことを書く必要があります。Blender や Cycles のファイルを変更した部分は、元のファイルのライセンスのままです。
 そのほかのファイルにも、GPL と両立する別のライセンス（Cycles 由来の部分は主に Apache License 2.0）が付いている物があります。各ファイルの先頭の `SPDX-License-Identifier` を参照してください。
 詳しくは [NOTICE.md](NOTICE.md) を参照してください。
 

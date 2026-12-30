@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: 2009-2023 Blender Authors
 #
 # SPDX-License-Identifier: GPL-2.0-or-later
+# Modified for Falcon Engine by Relrei, 2026.
 
 from bl_ui.properties_animviz import (
     MotionPathButtonsPanel,

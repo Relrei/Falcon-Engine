@@ -1,6 +1,8 @@
-/* SPDX-FileCopyrightText: 2026 Relrei
+/* SPDX-FileCopyrightText: 2025 NVIDIA Corporation
+ * SPDX-FileCopyrightText: 2011-2022 Blender Foundation
+ * SPDX-FileCopyrightText: 2026 Relrei
  *
- * SPDX-License-Identifier: Zlib */
+ * SPDX-License-Identifier: Apache-2.0 */
 
 /* Falcon: the NGX entry points the DLSS denoiser calls, resolved at run time from the NGX core
  * that ships with the NVIDIA driver (`libnvidia-ngx.so.1` / `_nvngx.dll`), instead of linking
@@ -9,8 +11,10 @@
  * Falcon v5: always used in place of the stub, by both Cycles (`cycles_integrator`) and Neural
  * Rendering (`nr_integrator`), so the two DLSS denoisers share one table. Ported from v4
  * (`intern/cycles/integrator/denoiser_dlss_ngx_dlopen.cpp`, FALCON_DLSS_DLOPEN). The SDK headers
- * are used for the types and declarations only. Same approach as the demo (5.2.2) `NGXDriver`. When the driver has no NGX core, every call fails with
- * `NVSDK_NGX_Result_FAIL_FeatureNotSupported` and the denoiser reports itself as unavailable. */
+ * are used for the types and declarations only. Based on the `NGXDriver` of the Cycles DLSS denoiser
+ * (`denoiser_dlss.cpp`, NVIDIA and Blender Foundation, Apache-2.0) as used in the demo (5.2.2). When
+ * the driver has no NGX core, every call fails with `NVSDK_NGX_Result_FAIL_FeatureNotSupported` and
+ * the denoiser reports itself as unavailable. */
 
 #ifdef WITH_DLSS
 

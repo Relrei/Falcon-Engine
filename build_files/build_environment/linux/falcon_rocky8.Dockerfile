@@ -1,6 +1,6 @@
-# SPDX-FileCopyrightText: 2026 Falcon Engine
+# SPDX-FileCopyrightText: 2026 Relrei
 #
-# SPDX-License-Identifier: Zlib
+# SPDX-License-Identifier: Apache-2.0
 
 # Falcon Engine: the Linux release build environment, Rocky Linux 8 (glibc 2.28) as the official
 # Blender builds (linux_rocky8_setup.sh), with only what Blender itself needs: the libraries come

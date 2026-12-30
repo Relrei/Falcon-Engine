@@ -1,6 +1,8 @@
 /* SPDX-FileCopyrightText: 2021-2022 Blender Foundation
  *
- * SPDX-License-Identifier: Apache-2.0 */
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * Modified for Falcon Engine by Relrei, 2026. */
 
 #include "GPU_context.hh"
 #include "GPU_immediate.hh"
