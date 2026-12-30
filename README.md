@@ -7,7 +7,7 @@
 
 ## 簡単な説明
 
-このカスタムビルドは、そのまま起動して使えます。専用のランチャー（Falcon Launcher）も作っていますが、まだ開発中で、実用の段階ではありません。
+ビルド済みの実行ファイルは配布していません。各自の PC でビルドすると、そのまま起動して使えます。専用のランチャー（Falcon Launcher）も作っていますが、まだ開発中で、実用の段階ではありません。
 
 ## Falcon Engine の中に現在入っているもの
 
@@ -51,7 +51,7 @@
 
 ## 今後の追加予定
 
-今後追加予定の機能は以下の通りです。
+今後追加予定の機能は以下の通りです。全体の順番は [ROADMAP.md](ROADMAP.md) にあります。
 
 - VSE
 - 新しいレンダリングエンジンの複数追加
@@ -80,6 +80,9 @@
 - ビルドの案内（必要なものと NVIDIA の入手先 URL）: [docs/BUILD.md](docs/BUILD.md)
 - 機能と使い方: [docs/USAGE.md](docs/USAGE.md)
 - 本家 Blender の README: [README.blender.md](README.blender.md)
+- バージョンの記録: [VERSIONS.md](VERSIONS.md)
+- 開発中の Falcon 6: [FALCON6.md](FALCON6.md)
+- AI 向けの案内: [AGENTS.md](AGENTS.md)
 
 ビルド済みのバイナリは配布していません。各自の PC でビルドしてください。
 CUDA・OptiX・DLSS は NVIDIA の著作物であり、このリポジトリには含まれていません。各自が NVIDIA のサイトでライセンスに同意して入手してください。

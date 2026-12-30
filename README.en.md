@@ -9,7 +9,7 @@ I had not planned to release it at first, but when DLSS Ray Reconstruction came 
 
 ## Overview
 
-You can start this custom build directly and use it as it is. I am also making a dedicated launcher (Falcon Launcher), but it is still in development and not yet ready for practical use.
+No prebuilt executables are distributed. Once you build it on your own PC, you can start it directly and use it as it is. I am also making a dedicated launcher (Falcon Launcher), but it is still in development and not yet ready for practical use.
 
 ## What Falcon Engine has now
 
@@ -53,7 +53,7 @@ Rendered from my own test scenes with development builds (November 2026). In the
 
 ## Planned
 
-Planned additions:
+Planned additions (the overall order is in [ROADMAP.md](ROADMAP.md), Japanese only):
 
 - VSE
 - Several new render engines
@@ -82,6 +82,9 @@ Some data also has to be downloaded and put in place by you, because of its lice
 - How to build (what you need, and the NVIDIA pages to get it from): [docs/BUILD.md](docs/BUILD.md)
 - Features and usage: [docs/USAGE.md](docs/USAGE.md)
 - README of the original Blender: [README.blender.md](README.blender.md)
+- Version records: [VERSIONS.md](VERSIONS.md) (Japanese only)
+- Falcon 6, in development: [FALCON6.md](FALCON6.md) (Japanese only)
+- Guide for AI tools: [AGENTS.md](AGENTS.md) (mostly Japanese)
 
 No prebuilt binaries are distributed. You compile it on your own PC.
 CUDA, OptiX and DLSS are made by NVIDIA and are not in this repository. Get them yourself from NVIDIA's pages, agreeing to their licenses.
