@@ -25,7 +25,7 @@ next_version:
   status: 開発中・未公開・公開日未定
 neural_engine:
   internal_version: 0.0.0
-  status: 研究中・未公開(実用になった NN はまだほとんど無い)
+  status: 研究中・未公開(実用化したニューラルネットワークはまだほとんどない)
 ```
 
 ## どのファイルに何があるか
@@ -47,9 +47,9 @@ neural_engine:
 - **ダウンロードして起動できる実行ファイルはありません。** 使うには各自でビルドします。v0.5-demo と v0.6-demo の実行ファイルは配布を終了しました。
 - **Falcon 6 はまだ使えません。** [FALCON6.md](FALCON6.md) の機能や計測値は開発ビルドの物で、v0.7.4 の説明には使えません。
 - **「6」と「0.8.0」は別の番号です。** 6 は開発バージョン、0.8.0 は公開バージョンです。新しいかどうかは公開バージョンで比べます。ニューラルエンジンの v0.0.0 も、また別の番号です。
-- **NPT・NBVH・NMC・NAB は公開版に入っていません。** [ROADMAP.md](ROADMAP.md) に載せた研究と予定の名前です。
+- **ニューラルエンジンの機能は、公開版に入っていません。** ニューラルパストレーシング(NPT)、ニューラルアニメーションベイク(NAB)、ニューラルマテリアル圧縮(NMC)、ニューラル BVH(NBVH)は、[ROADMAP.md](ROADMAP.md) に載せた研究中または予定の機能です。
 - **「Falcon v4」は v0.6-demo のことで、v0.4 ではありません。**
-- **v0.7.0 以降に、demo 版の VSE の機能(高速書き出しや GPU 再生)は入っていません。** demo 版の説明を v0.7 系に当てはめないでください。
+- **v0.7.0 以降に、デモ版の動画編集機能(Video Sequencer、VSE)の拡張は入っていません。** 高速書き出しや GPU 再生など、デモ版の説明を v0.7 系に当てはめないでください。
 - **v0.1〜v0.4.1 のタグには文書しかありません。** ソースコードがあるのは v0.5-demo 以降です。
 - **DLSS・OptiX・CUDA は同梱していません。** 利用者が NVIDIA から入手し、ライセンスに同意する必要があります。
 - **Manifold Walks は画面に項目がありますが、未実装です。**
@@ -100,7 +100,7 @@ ninja install
 | `intern/neural_render/blender/addon/` | Cycles-expansion の画面と設定(Python) |
 | `intern/neural_render/integrator/bidirectional.*` | 双方向(Light Tracing・Photon Mapping)の制御 |
 | `intern/neural_render/kernel/integrator/` | GPU・CPU 共通のカーネル |
-| `intern/neural_render/scene/falcon_cluster_lod.*`、`scene/vg/` | クラスター LOD(試験的) |
+| `intern/neural_render/scene/falcon_cluster_lod.*`、`scene/vg/` | クラスターによる形状の簡略化(LOD、試験的) |
 | `intern/falcon_ngx_dlopen/` | DLSS ランタイムを実行時に読み込む部分 |
 | `scripts/presets/neural_render/` | プリセット |
 | `intern/cycles/` | 本家の Cycles。**デフォルトではビルドしません** |
